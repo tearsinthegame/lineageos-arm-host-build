@@ -1,0 +1,29 @@
+From e00327425dbd563c682ab26b585205149084529e Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] cronet: select musl-compatible libc++ locale path
+
+Change-Id: I0af4fb1f70390d14a64a4258c6e15a382815790d
+
+diff --git a/stable/buildtools/third_party/libc++/__config_site b/stable/buildtools/third_party/libc++/__config_site
+index 67075bd8b4..cd0237c7f9 100644
+--- a/stable/buildtools/third_party/libc++/__config_site
++++ b/stable/buildtools/third_party/libc++/__config_site
+@@ -25,7 +25,15 @@
+ #define _LIBCPP_HAS_THREADS 1
+ #define _LIBCPP_HAS_MONOTONIC_CLOCK 1
+ #define _LIBCPP_HAS_TERMINAL 1
++// Android's native-host build uses musl so that host tools do not depend on
++// an x86 glibc prebuilt.  libc++ needs to select its musl locale fallbacks in
++// that variant; in particular musl intentionally has no strtoll_l or
++// strtoull_l entry points.
++#if defined(ANDROID_HOST_MUSL)
++#define _LIBCPP_HAS_MUSL_LIBC 1
++#else
+ #define _LIBCPP_HAS_MUSL_LIBC 0
++#endif
+ 
+ #ifdef _WIN32
+ #define _LIBCPP_HAS_THREAD_API_PTHREAD 0
+-- 
+2.47.3

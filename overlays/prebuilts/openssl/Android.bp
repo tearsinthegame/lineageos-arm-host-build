@@ -1,0 +1,25 @@
+// Native ARM64-musl host adapter. The setup helper generates linux-arm64 from
+// Debian's OpenSSL source; do not add that generated directory to source control.
+cc_prebuilt_library_static {
+    name: "libopenssl_crypto_host_static",
+    host_supported: true,
+    device_supported: false,
+    export_include_dirs: ["linux-arm64/include"],
+    target: {
+        musl_arm64: {
+            srcs: ["linux-arm64/lib/libcrypto.a"],
+        },
+    },
+}
+
+cc_prebuilt_library_static {
+    name: "libopenssl_ssl_host_static",
+    host_supported: true,
+    device_supported: false,
+    export_include_dirs: ["linux-arm64/include"],
+    target: {
+        musl_arm64: {
+            srcs: ["linux-arm64/lib/libssl.a"],
+        },
+    },
+}

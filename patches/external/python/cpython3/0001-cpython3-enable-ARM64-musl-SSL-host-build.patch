@@ -1,0 +1,95 @@
+From 896a7803da60ef1fce41fc805f5f0a5cf5c561a2 Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] cpython3: enable ARM64 musl SSL host build
+
+Change-Id: I6fde806a448da2d5cbc19d22de6bed27e7b7f11b
+
+diff --git a/Android-linux_arm64.bp b/Android-linux_arm64.bp
+index 91660276121..b267e565dfd 100644
+--- a/Android-linux_arm64.bp
++++ b/Android-linux_arm64.bp
+@@ -25,6 +25,7 @@ filegroup {
+         "Modules/_hacl/Hacl_Hash_MD5.c",
+         "Modules/_hacl/Hacl_Hash_SHA1.c",
+         "Modules/_hacl/Hacl_Hash_SHA3.c",
++        "Modules/_hashopenssl.c",
+         "Modules/_heapqmodule.c",
+         "Modules/_interpchannelsmodule.c",
+         "Modules/_interpqueuesmodule.c",
+@@ -58,6 +59,7 @@ filegroup {
+         "Modules/_sqlite/statement.c",
+         "Modules/_sqlite/util.c",
+         "Modules/_sre/sre.c",
++        "Modules/_ssl.c",
+         "Modules/_stat.c",
+         "Modules/_statisticsmodule.c",
+         "Modules/_struct.c",
+diff --git a/Android.bp b/Android.bp
+index 29c13551b95..a97bb4e95ce 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -445,15 +445,12 @@ cc_defaults {
+             static_libs: [
+                 "libsqlite_static_noicu",
+                 "liblog",
+-                "libopenssl_ssl",
+-                "libopenssl_crypto",
+             ],
+         },
+-        linux_bionic: {
+-            // Linux Bionic doesn't have openssl prebuilts
+-            exclude_static_libs: [
+-                "libopenssl_ssl",
+-                "libopenssl_crypto",
++        musl_arm64: {
++            static_libs: [
++                "libopenssl_ssl_host_static",
++                "libopenssl_crypto_host_static",
+             ],
+         },
+         android: {
+@@ -652,9 +649,10 @@ cc_library_static {
+         musl_arm64: {
+             srcs: [":py3-c-modules-linux_arm64"],
+             static_libs: [
+-                "libopenssl_ssl",
+-                "libopenssl_crypto",
++                "libopenssl_ssl_host_static",
++                "libopenssl_crypto_host_static",
+             ],
++            cflags: ["-Wno-error=macro-redefined"],
+         },
+         darwin: {
+             cflags: [
+diff --git a/android/linux_arm64/Setup.local b/android/linux_arm64/Setup.local
+index e69de29bb2d..9690e1371db 100644
+--- a/android/linux_arm64/Setup.local
++++ b/android/linux_arm64/Setup.local
+@@ -0,0 +1,2 @@
++_ssl _ssl.c
++_hashlib _hashopenssl.c
+diff --git a/android/linux_arm64/config.c b/android/linux_arm64/config.c
+index cc781d813b3..32cf09e5101 100644
+--- a/android/linux_arm64/config.c
++++ b/android/linux_arm64/config.c
+@@ -23,6 +23,8 @@ extern "C" {
+ #endif
+ 
+ 
++extern PyObject* PyInit__ssl(void);
++extern PyObject* PyInit__hashlib(void);
+ extern PyObject* PyInit_array(void);
+ extern PyObject* PyInit__asyncio(void);
+ extern PyObject* PyInit__bisect(void);
+@@ -113,6 +115,8 @@ extern PyObject* PyInit__string(void);
+ 
+ struct _inittab _PyImport_Inittab[] = {
+ 
++    {"_ssl", PyInit__ssl},
++    {"_hashlib", PyInit__hashlib},
+     {"array", PyInit_array},
+     {"_asyncio", PyInit__asyncio},
+     {"_bisect", PyInit__bisect},
+-- 
+2.47.3

@@ -1,0 +1,33 @@
+From aa0fa2fbfd1206c24c93156f746ec12138639f44 Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] virt-common: use native ARM64 boot manager tools
+
+Change-Id: I99a5e0c1feb00a18834b441768127098416aa1f2
+
+diff --git a/build/tasks/10-bootmgr-defs.mk b/build/tasks/10-bootmgr-defs.mk
+index b8ca413..84c7c8d 100644
+--- a/build/tasks/10-bootmgr-defs.mk
++++ b/build/tasks/10-bootmgr-defs.mk
+@@ -14,8 +14,19 @@ endif # AB_OTA_UPDATER
+ 
+ # Common definitions for boot managers
+ BOOTMGR_SHARED_LIBS_64_DIR := prebuilts/bootmgr/lib64
++ifeq ($(HOST_ARCH),arm64)
++# mtools from the checked-in boot-manager bundle and its runtime are x86-64.
++# The ARM64 host adapter supplies native mformat/mcopy, which use the system
++# dynamic loader and libraries.
++ifeq ($(strip $(ANDROID_HOST_BOOTMGR_TOOLS_PATH)),)
++$(error Native ARM64 boot-manager tools are not configured; source build/soong/scripts/setup-arm64-host-tools.sh before build/envsetup.sh)
++endif
++BOOTMGR_TOOLS_64_EXEC_ENV :=
++BOOTMGR_TOOLS_BIN_DIR := $(ANDROID_HOST_BOOTMGR_TOOLS_PATH)
++else
+ BOOTMGR_TOOLS_64_EXEC_ENV := LD_LIBRARY_PATH=$(BOOTMGR_SHARED_LIBS_64_DIR) $(BOOTMGR_SHARED_LIBS_64_DIR)/ld-linux-x86-64.so.2
+ BOOTMGR_TOOLS_BIN_DIR := prebuilts/bootmgr/tools/$(HOST_PREBUILT_TAG)/bin
++endif
+ BOOTMGR_PATH_OVERRIDE := PATH=$(BOOTMGR_TOOLS_BIN_DIR):$$PATH
+ BOOTMGR_XORRISO_EXEC := $(BOOTMGR_TOOLS_BIN_DIR)/xorriso
+ 
+-- 
+2.47.3

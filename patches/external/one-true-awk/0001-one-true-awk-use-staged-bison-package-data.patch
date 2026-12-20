@@ -1,0 +1,31 @@
+From 4bde02d5d2374f77ee44e65691b3f1904fef1766 Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] one-true-awk: use staged bison package data
+
+Change-Id: Icd60e7dd387e2f68825a51b613d8124166ecf238
+
+diff --git a/Android.bp b/Android.bp
+index 43c672c..a75e74e 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -51,7 +51,7 @@ cc_defaults {
+ 
+ genrule {
+     name: "awkgram.tab.c",
+-    cmd: "M4=$(location m4) $(location bison) -y --no-lines --output=$(genDir)/awkgram.tab.c $(in)",
++    cmd: "BISON_PKGDATADIR=$$(dirname $(location bison))/../../common/bison M4=$(location m4) $(location bison) -y --no-lines --output=$(genDir)/awkgram.tab.c $(in)",
+     out: ["awkgram.tab.c"],
+     srcs: ["awkgram.y"],
+     tools: [
+@@ -64,7 +64,7 @@ genrule {
+     name: "awkgram.tab.h",
+     // bison --defines outputs an extra file in addition to outputting the parser,
+     // so we still use --output to ensure the unused file is still in genDir.
+-    cmd: "M4=$(location m4) $(location bison) -y --no-lines --defines=$(genDir)/awkgram.tab.h --output=$(genDir)/unused $(in)",
++    cmd: "BISON_PKGDATADIR=$$(dirname $(location bison))/../../common/bison M4=$(location m4) $(location bison) -y --no-lines --defines=$(genDir)/awkgram.tab.h --output=$(genDir)/unused $(in)",
+     out: ["awkgram.tab.h"],
+     srcs: ["awkgram.y"],
+     tools: [
+-- 
+2.47.3

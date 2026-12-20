@@ -1,0 +1,46 @@
+From d645bd65efe512699175cc57221bcf2b4ab35854 Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] tools-lineage: use native mogrify adapter
+
+Change-Id: Ic1b9e6566df6d3d3f0aa0ea1332c7652b7235575
+
+diff --git a/Android.bp b/Android.bp
+index e4b0f2d..9e93b6c 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -24,8 +24,15 @@ prebuilt_build_tool {
+         x86_64: {
+             enabled: true,
+         },
++        arm64: {
++            enabled: true,
++        },
+     },
+     target: {
++        linux_arm64: {
++            // Debian's ImageMagick package supplies the native ARM64 binary.
++            src: "mogrify-host-tool.sh",
++        },
+         linux: {
+             src: "linux-x86/bin/mogrify",
+         },
+diff --git a/mogrify-host-tool.sh b/mogrify-host-tool.sh
+new file mode 100755
+index 0000000..8124863
+--- /dev/null
++++ b/mogrify-host-tool.sh
+@@ -0,0 +1,11 @@
++#!/bin/sh
++#
++# SPDX-FileCopyrightText: The LineageOS Project
++# SPDX-License-Identifier: Apache-2.0
++
++set -eu
++
++# This tool runs inside an sbox environment that deliberately inherits only a
++# small set of variables.  Debian installs the native ImageMagick executable at
++# this stable absolute path, so do not rely on the sandbox's restricted PATH.
++exec /usr/bin/mogrify "$@"
+-- 
+2.47.3

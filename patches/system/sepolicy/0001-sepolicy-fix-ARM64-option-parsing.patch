@@ -1,0 +1,62 @@
+From 470c04d146d7546df8b3fc9e8c45930a929171af Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] sepolicy: fix ARM64 option parsing
+
+Change-Id: Id36525c6cddc682322f0bea8c37c367e99783ce7
+
+diff --git a/tools/checkfc.c b/tools/checkfc.c
+index c89c7cb33..5c8d184ff 100644
+--- a/tools/checkfc.c
++++ b/tools/checkfc.c
+@@ -444,7 +444,7 @@ int main(int argc, char **argv)
+   bool allow_empty = false;
+   bool compare = false;
+   bool test_data = false;
+-  char c;
++  int c;
+ 
+   filemode mode = filemode_file_contexts;
+ 
+diff --git a/tools/sepolicy-analyze/attribute.c b/tools/sepolicy-analyze/attribute.c
+index f7c9b4c80..554f8b192 100644
+--- a/tools/sepolicy-analyze/attribute.c
++++ b/tools/sepolicy-analyze/attribute.c
+@@ -75,7 +75,7 @@ int attribute_func (int argc, char **argv, policydb_t *policydb) {
+     int rc = -1;
+     int list = 0;
+     int reverse = 0;
+-    char ch;
++    int ch;
+ 
+     struct option attribute_options[] = {
+         {"list", no_argument, NULL, 'l'},
+diff --git a/tools/sepolicy-analyze/neverallow.c b/tools/sepolicy-analyze/neverallow.c
+index 4b88206e9..6653f8dbc 100644
+--- a/tools/sepolicy-analyze/neverallow.c
++++ b/tools/sepolicy-analyze/neverallow.c
+@@ -493,7 +493,7 @@ static int check_neverallows_string(policydb_t *policydb, char *string, size_t l
+ 
+ int neverallow_func (int argc, char **argv, policydb_t *policydb) {
+     char *rules = 0, *file = 0;
+-    char ch;
++    int ch;
+ 
+     struct option neverallow_options[] = {
+         {"debug", no_argument, NULL, 'd'},
+diff --git a/tools/sepolicy-analyze/typecmp.c b/tools/sepolicy-analyze/typecmp.c
+index c00c13c23..7b50c4901 100644
+--- a/tools/sepolicy-analyze/typecmp.c
++++ b/tools/sepolicy-analyze/typecmp.c
+@@ -272,7 +272,8 @@ static int analyze_types(policydb_t * policydb, char diff, char equiv)
+ }
+ 
+ int typecmp_func (int argc, char **argv, policydb_t *policydb) {
+-    char ch, diff = 0, equiv = 0;
++    int ch;
++    char diff = 0, equiv = 0;
+ 
+     struct option typecmp_options[] = {
+         {"diff", no_argument, NULL, 'd'},
+-- 
+2.47.3

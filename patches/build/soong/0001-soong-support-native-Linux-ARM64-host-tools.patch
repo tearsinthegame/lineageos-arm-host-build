@@ -1,0 +1,937 @@
+From 8318950e915dc755abb597ea3e9c34c4ed90d6ac Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] soong: support native Linux ARM64 host tools
+
+Change-Id: I6892bf0efa25c3e586b9d261f68e13af46bf8f66
+
+diff --git a/android/paths.go b/android/paths.go
+index cbd2ab435..469bb2662 100644
+--- a/android/paths.go
++++ b/android/paths.go
+@@ -2046,14 +2046,16 @@ func pathForInstall(ctx PathContext, os OsType, arch ArchType, partition string,
+ 			osName = "linux"
+ 		}
+ 
+-		// SOONG_HOST_OUT is set to out/host/$(HOST_OS)-$(HOST_PREBUILT_ARCH)
+-		// and HOST_PREBUILT_ARCH is forcibly set to x86 even on x86_64 hosts. We don't seem
+-		// to have a plan to fix it (see the comment in build/make/core/envsetup.mk).
+-		// Let's keep using x86 for the existing cases until we have a need to support
+-		// other architectures.
++		// SOONG_HOST_OUT is set to out/host/$(HOST_OS)-$(HOST_PREBUILT_ARCH).
++		// Keep the historical x86 directory for x86_64 hosts, but install common
++		// host modules under the native architecture on ARM64.  Otherwise a
++		// linux_musl_common module is emitted beneath out/host/linux-x86 while
++		// Make expects out/host/linux-arm64.
+ 		archName := arch.String()
+-		if os.Class == Host && (arch == X86_64 || arch == Common) {
++		if os.Class == Host && (arch == X86_64 || (arch == Common && ctx.Config().BuildArch == X86_64)) {
+ 			archName = "x86"
++		} else if os.Class == Host && arch == Common {
++			archName = ctx.Config().BuildArch.String()
+ 		}
+ 		partitionPaths = []string{"host", osName + "-" + archName, partition}
+ 	}
+diff --git a/cc/config/arm_linux_host.go b/cc/config/arm_linux_host.go
+index ebac56f8a..c037c6533 100644
+--- a/cc/config/arm_linux_host.go
++++ b/cc/config/arm_linux_host.go
+@@ -25,7 +25,12 @@ var (
+ 		"-march=armv7a",
+ 	}
+ 
+-	linuxArm64Cflags = []string{}
++	// Debian's native LLVM is older than the Android prebuilt and does not
++	// recognize every warning suppression in commonGlobalCflags.  Limit this
++	// compatibility setting to native Linux ARM64 host variants.
++	linuxArm64Cflags = []string{
++		"-Wno-unknown-warning-option",
++	}
+ 
+ 	linuxArmLdflags = []string{
+ 		"-march=armv7a",
+@@ -35,6 +40,27 @@ var (
+ 	linuxArm64Ldflags = []string{
+ 		"-Wl,--compress-debug-sections=zstd",
+ 	}
++
++	// Debian arm64 hosts use their native GCC runtime and glibc rather than
++	// Android's x86-only host GCC/sysroot prebuilts.
++	linuxArm64HostCflags = []string{
++		"-Wa,--noexecstack",
++		"-fPIC",
++		"-fno-omit-frame-pointer",
++		"-U_FORTIFY_SOURCE",
++		"-D_FORTIFY_SOURCE=3",
++		"-fstack-protector",
++		"-fstack-protector-strong",
++	}
++
++	linuxArm64HostLdflags = []string{
++		"-Wl,-z,noexecstack",
++		"-Wl,-z,relro",
++		"-Wl,-z,now",
++		"-Wl,--no-undefined-version",
++		"-Wl,--compress-debug-sections=zstd",
++		"-Wl,--build-id=md5",
++	}
+ )
+ 
+ func init() {
+@@ -42,6 +68,8 @@ func init() {
+ 	pctx.StaticVariable("LinuxArm64Cflags", strings.Join(linuxArm64Cflags, " "))
+ 	pctx.StaticVariable("LinuxArmLdflags", strings.Join(linuxArmLdflags, " "))
+ 	pctx.StaticVariable("LinuxArm64Ldflags", strings.Join(linuxArm64Ldflags, " "))
++	pctx.StaticVariable("LinuxArm64HostCflags", strings.Join(linuxArm64HostCflags, " "))
++	pctx.StaticVariable("LinuxArm64HostLdflags", strings.Join(linuxArm64HostLdflags, " "))
+ 
+ 	pctx.StaticVariable("LinuxArmYasmFlags", "-f elf32 -m arm")
+ 	pctx.StaticVariable("LinuxArm64YasmFlags", "-f elf64 -m aarch64")
+@@ -112,6 +140,37 @@ func (t *toolchainLinuxArm) InstructionSetFlags(isa string) (string, error) {
+ 	return t.toolchainBase.InstructionSetFlags("")
+ }
+ 
++// Glibc arm64 host support. Unlike the x86 glibc toolchain, this deliberately
++// does not use LinuxGccRoot: that prebuilt and its sysroot exist only for x86.
++type toolchainLinuxGlibcArm64 struct {
++	toolchainLinuxArm64
++	toolchainGlibc
++}
++
++func (toolchainLinuxGlibcArm64) Glibc() bool { return true }
++
++func (toolchainLinuxGlibcArm64) ClangTriple() string {
++	return "aarch64-linux-gnu"
++}
++
++func (toolchainLinuxGlibcArm64) Cflags() string {
++	return "${config.LinuxArm64HostCflags} ${config.LinuxArm64Cflags}"
++}
++
++func (toolchainLinuxGlibcArm64) Ldflags() string {
++	return "${config.LinuxArm64HostLdflags} ${config.LinuxArm64Ldflags}"
++}
++
++func (toolchainLinuxGlibcArm64) LibclangRuntimeLibraryArch() string {
++	return "aarch64"
++}
++
++var toolchainLinuxGlibcArm64Singleton Toolchain = &toolchainLinuxGlibcArm64{}
++
++func linuxGlibcArm64ToolchainFactory(arch android.Arch) Toolchain {
++	return toolchainLinuxGlibcArm64Singleton
++}
++
+ type toolchainLinuxMuslArm struct {
+ 	toolchainLinuxArm
+ 	toolchainMusl
+@@ -158,6 +217,7 @@ func linuxMuslArm64ToolchainFactory(arch android.Arch) Toolchain {
+ }
+ 
+ func init() {
++	registerToolchainFactory(android.Linux, android.Arm64, linuxGlibcArm64ToolchainFactory)
+ 	registerToolchainFactory(android.LinuxMusl, android.Arm, linuxMuslArmToolchainFactory)
+ 	registerToolchainFactory(android.LinuxMusl, android.Arm64, linuxMuslArm64ToolchainFactory)
+ }
+diff --git a/cc/config/global.go b/cc/config/global.go
+index 4d7bd3c92..ab0cfb2b6 100644
+--- a/cc/config/global.go
++++ b/cc/config/global.go
+@@ -15,6 +15,7 @@
+ package config
+ 
+ import (
++	"path/filepath"
+ 	"runtime"
+ 	"slices"
+ 	"strconv"
+@@ -469,7 +470,11 @@ func init() {
+ 		}
+ 
+ 		if ctx.Config().IsEnvTrue("ALLOW_UNKNOWN_WARNING_OPTION") {
+-			flags = append(flags, "-Wno-error=unknown-warning-option")
++			// This is an explicit compatibility opt-in for a compiler that does
++			// not recognize warning suppressions used by the Android prebuilts.
++			// Use the diagnostic-group suppression rather than merely downgrading
++			// it: later module-level -Werror flags would otherwise re-promote it.
++			flags = append(flags, "-Wno-unknown-warning-option")
+ 		}
+ 
+ 		switch ctx.Config().Getenv("CLANG_DEFAULT_DEBUG_LEVEL") {
+@@ -533,23 +538,26 @@ func init() {
+ 	}
+ 	pctx.PrefixedExistentPathsForSourcesVariable("CommonGlobalIncludes", "-I", commonGlobalIncludes)
+ 
+-	pctx.StaticVariableWithEnvOverride("ClangBase", "LLVM_PREBUILTS_BASE", ClangDefaultBase)
++	pctx.StaticVariable("ClangBase", ClangDefaultBase)
+ 	pctx.VariableFunc("ClangVersion", func(ctx android.PackageVarContext) string {
+-		if override := ctx.Config().Getenv("LLVM_PREBUILTS_VERSION"); override != "" {
+-			return override
+-		}
+ 		return ctx.Config().ReleaseBuildClangVersion(ClangDefaultVersion)
+ 	})
+ 	pctx.VariableFunc("ClangShortVersion", func(ctx android.PackageVarContext) string {
+-		if override := ctx.Config().Getenv("LLVM_RELEASE_VERSION"); override != "" {
+-			return override
+-		}
+ 		return ctx.Config().ReleaseBuildClangShortVersion(ClangDefaultShortVersion)
+ 	})
++	pctx.VariableFunc("ClangPrebuiltTag", func(ctx android.PackageVarContext) string {
++		return clangPrebuiltTag(ctx.Config())
++	})
++	pctx.VariableFunc("HostClangPath", func(ctx android.PackageVarContext) string {
++		return hostClangPath(ctx.Config())
++	})
++	pctx.VariableFunc("HostClangShortVersion", func(ctx android.PackageVarContext) string {
++		return hostClangShortVersion(ctx.Config())
++	})
+ 
+-	pctx.StaticVariable("ClangPath", "${ClangBase}/${HostPrebuiltTag}/${ClangVersion}")
++	pctx.StaticVariable("ClangPath", "${HostClangPath}")
+ 	pctx.StaticVariable("ClangBin", "${ClangPath}/bin")
+-	pctx.StaticVariable("ClangAsanLibDir", "${ClangBase}/linux-x86/${ClangVersion}/lib/clang/${ClangShortVersion}/lib/linux")
++	pctx.StaticVariable("ClangAsanLibDir", "${ClangPath}/lib/clang/${HostClangShortVersion}/lib/linux")
+ 
+ 	pctx.StaticVariable("WarningAllowedProjects", strings.Join(WarningAllowedProjects, " "))
+ 
+@@ -599,18 +607,38 @@ var clangPathKey = android.NewOnceKey("clangPath")
+ 
+ func clangPath(ctx android.PathContext) android.SourcePath {
+ 	return ctx.Config().OnceSourcePath(clangPathKey, func() android.SourcePath {
+-		clangBase := ClangDefaultBase
+-		if override := ctx.Config().Getenv("LLVM_PREBUILTS_BASE"); override != "" {
+-			clangBase = override
+-		}
+-		clangVersion := ctx.Config().ReleaseBuildClangVersion(ClangDefaultVersion)
+-		if override := ctx.Config().Getenv("LLVM_PREBUILTS_VERSION"); override != "" {
+-			clangVersion = override
+-		}
+-		return android.PathForSource(ctx, clangBase, ctx.Config().PrebuiltOS(), clangVersion)
++		return android.PathForSource(ctx, hostClangPath(ctx.Config()))
+ 	})
+ }
+ 
++// clangPrebuiltTag identifies the checked-in Clang package that supplies
++// Android target runtimes.  Those files are architecture-independent inputs
++// to the build, and this tree only ships them under linux-x86.
++func clangPrebuiltTag(config android.Config) string {
++	if config.PrebuiltOS() == "linux-arm64" {
++		return "linux-x86"
++	}
++	return config.PrebuiltOS()
++}
++
++// hostClangPath identifies the compiler executables used by the current host.
++// Keep this distinct from the checked-in Clang package used for target runtime
++// libraries so an ARM64 system compiler never changes Android.bp source paths.
++func hostClangPath(config android.Config) string {
++	if override := config.Getenv("ANDROID_HOST_LLVM_PATH"); override != "" {
++		return override
++	}
++	return filepath.Join(ClangDefaultBase, config.PrebuiltOS(),
++		config.ReleaseBuildClangVersion(ClangDefaultVersion))
++}
++
++func hostClangShortVersion(config android.Config) string {
++	if override := config.Getenv("ANDROID_HOST_LLVM_RELEASE_VERSION"); override != "" {
++		return override
++	}
++	return config.ReleaseBuildClangShortVersion(ClangDefaultShortVersion)
++}
++
+ func ClangVersion(ctx android.PathContext) string {
+ 	return ctx.Config().ReleaseBuildClangVersion(ClangDefaultVersion)
+ }
+diff --git a/cc/makevars.go b/cc/makevars.go
+index 3f7cf329b..47e502cfa 100644
+--- a/cc/makevars.go
++++ b/cc/makevars.go
+@@ -74,6 +74,7 @@ func makeVarsProvider(ctx android.MakeVarsContext) {
+ 	ctx.Strict("LLVM_RELEASE_VERSION", "${config.ClangShortVersion}")
+ 	ctx.Strict("LLVM_PREBUILTS_VERSION", "${config.ClangVersion}")
+ 	ctx.Strict("LLVM_PREBUILTS_BASE", "${config.ClangBase}")
++	ctx.Strict("LLVM_PREBUILTS_SOURCE_TAG", "${config.ClangPrebuiltTag}")
+ 	ctx.Strict("LLVM_PREBUILTS_PATH", "${config.ClangBin}")
+ 	ctx.Strict("CLANG", "${config.ClangBin}/clang")
+ 	ctx.Strict("CLANG_CXX", "${config.ClangBin}/clang++")
+diff --git a/java/config/config.go b/java/config/config.go
+index 2b539abd7..5d577d969 100644
+--- a/java/config/config.go
++++ b/java/config/config.go
+@@ -135,6 +135,10 @@ func init() {
+ 		// This is set up and guaranteed by soong_ui
+ 		return ctx.Config().Getenv("ANDROID_JAVA_HOME")
+ 	})
++	pctx.VariableFunc("Java8Home", func(ctx android.PackageVarContext) string {
++		// This is set up and guaranteed by soong_ui.
++		return ctx.Config().Getenv("ANDROID_JAVA8_HOME")
++	})
+ 	pctx.VariableFunc("JlinkVersion", func(ctx android.PackageVarContext) string {
+ 		if override := ctx.Config().Getenv("OVERRIDE_JLINK_VERSION_NUMBER"); override != "" {
+ 			return override
+diff --git a/java/config/makevars.go b/java/config/makevars.go
+index 649b6c58f..6a58c2204 100644
+--- a/java/config/makevars.go
++++ b/java/config/makevars.go
+@@ -33,7 +33,7 @@ func makeVarsProvider(ctx android.MakeVarsContext) {
+ 	ctx.Strict("LEGACY_CORE_PLATFORM_SYSTEM_MODULES", LegacyCorePlatformSystemModules)
+ 
+ 	ctx.Strict("ANDROID_JAVA_HOME", "${JavaHome}")
+-	ctx.Strict("ANDROID_JAVA8_HOME", "prebuilts/jdk/jdk8/${hostPrebuiltTag}")
++	ctx.Strict("ANDROID_JAVA8_HOME", "${Java8Home}")
+ 	ctx.Strict("ANDROID_JAVA_TOOLCHAIN", "${JavaToolchain}")
+ 	ctx.Strict("JAVA", "${JavaCmd} ${JavaVmFlags}")
+ 	ctx.Strict("JAVAC", "${JavacCmd} ${JavacVmFlags}")
+diff --git a/rust/bindgen.go b/rust/bindgen.go
+index 81b77e85b..04277c2e3 100644
+--- a/rust/bindgen.go
++++ b/rust/bindgen.go
+@@ -43,7 +43,15 @@ var (
+ 	})
+ 
+ 	//TODO(b/160803703) Use a prebuilt bindgen instead of the built bindgen.
+-	_ = pctx.HostBinToolVariable("bindgenCmd", "bindgen")
++	_ = pctx.HostBinToolVariable("builtBindgenCmd", "bindgen")
++	_ = pctx.VariableFunc("bindgenCmd", func(ctx android.PackageVarContext) string {
++		if ctx.Config().UseHostMusl() && ctx.Config().PrebuiltOS() == "linux-arm64" {
++			if bindgen := ctx.Config().Getenv("ANDROID_HOST_BINDGEN"); bindgen != "" {
++				return bindgen
++			}
++		}
++		return "${builtBindgenCmd}"
++	})
+ 	_ = pctx.VariableFunc("bindgenHostPrebuiltTag", func(ctx android.PackageVarContext) string {
+ 		if ctx.Config().UseHostMusl() {
+ 			// This is a hack to use the glibc bindgen binary until we have a musl version checked in.
+@@ -59,10 +67,18 @@ var (
+ 			return "lib/"
+ 		}
+ 	})
+-	_ = pctx.SourcePathVariable("bindgenClang",
+-		"${cc_config.ClangBase}/${bindgenHostPrebuiltTag}/${bindgenClangVersion}/bin/clang")
+-	_ = pctx.SourcePathVariable("bindgenLibClang",
+-		"${cc_config.ClangBase}/${bindgenHostPrebuiltTag}/${bindgenClangVersion}/${bindgenClangLibdir}")
++	_ = pctx.VariableFunc("bindgenClang", func(ctx android.PackageVarContext) string {
++		if ctx.Config().UseHostMusl() && ctx.Config().PrebuiltOS() == "linux-arm64" {
++			return "${cc_config.ClangPath}/bin/clang"
++		}
++		return "${cc_config.ClangBase}/${bindgenHostPrebuiltTag}/${bindgenClangVersion}/bin/clang"
++	})
++	_ = pctx.VariableFunc("bindgenLibClang", func(ctx android.PackageVarContext) string {
++		if ctx.Config().UseHostMusl() && ctx.Config().PrebuiltOS() == "linux-arm64" {
++			return "${cc_config.ClangPath}/lib"
++		}
++		return "${cc_config.ClangBase}/${bindgenHostPrebuiltTag}/${bindgenClangVersion}/${bindgenClangLibdir}"
++	})
+ 
+ 	//TODO(ivanlozano) Switch this to RuleBuilder
+ 	//
+@@ -70,7 +86,7 @@ var (
+ 	//See https://github.com/rust-lang/rust-bindgen/issues/2508.
+ 	bindgen = pctx.AndroidStaticRule("bindgen",
+ 		blueprint.RuleParams{
+-			Command: "CLANG_PATH=$bindgenClang LIBCLANG_PATH=$bindgenLibClang RUSTFMT=${config.RustBin}/rustfmt " +
++			Command: "ANDROID_HOST_BINDGEN=$bindgenCmd CLANG_PATH=$bindgenClang LIBCLANG_PATH=$bindgenLibClang RUSTFMT=${config.RustBin}/rustfmt " +
+ 				"$cmd $flags $$(cat $flagfiles) $in -o $out -- -MD -MF $out.d $cflags",
+ 			CommandDeps: []string{"$cmd"},
+ 			Deps:        blueprint.DepsGCC,
+diff --git a/rust/config/global.go b/rust/config/global.go
+index c8044356b..705f87bb0 100644
+--- a/rust/config/global.go
++++ b/rust/config/global.go
+@@ -177,6 +177,9 @@ func init() {
+ 
+ func HostPrebuiltTag(config android.Config) string {
+ 	if config.UseHostMusl() {
++		if config.PrebuiltOS() == "linux-arm64" {
++			return "linux-musl-arm64"
++		}
+ 		return "linux-musl-x86"
+ 	} else {
+ 		return config.PrebuiltOS()
+diff --git a/scripts/clang-arm64-host-wrapper.sh b/scripts/clang-arm64-host-wrapper.sh
+new file mode 100755
+index 000000000..ba669dfd6
+--- /dev/null
++++ b/scripts/clang-arm64-host-wrapper.sh
+@@ -0,0 +1,44 @@
++#!/bin/bash
++#
++# Dispatch a system LLVM tool staged by setup-arm64-host-tools.sh.  Cronet's
++# generated host rules contain a few x86 ISA tuning flags because they are
++# produced on x86.  They are invalid when the native ARM64 host compiles its
++# Linux-musl variants.
++
++set -e
++
++stage_root="$(cd "$(dirname "$0")/.." && pwd -P)"
++toolchain_root="$(readlink -f "$stage_root/toolchain-root")"
++tool_name="$(basename "$0")"
++
++target=""
++for ((index = 1; index <= $#; index++)); do
++    argument="${!index}"
++    case "$argument" in
++        -target|--target)
++            next_index=$((index + 1))
++            target="${!next_index:-}"
++            ;;
++        -target=*|--target=*)
++            target="${argument#*=}"
++            ;;
++    esac
++done
++
++# The staged adapter is only used on an ARM64 host.  Keep x86-specific flags
++# for explicit x86 targets, but remove them for the native default and all
++# other targets.  These are the x86 ISA flags Cronet's generator allowlists.
++if [[ "$target" != x86* && "$target" != i?86* ]]; then
++    filtered_args=()
++    for argument in "$@"; do
++        case "$argument" in
++            -mpclmul|-mssse3|-msse3|-msse4.2)
++                continue
++                ;;
++        esac
++        filtered_args+=("$argument")
++    done
++    set -- "${filtered_args[@]}"
++fi
++
++exec "$toolchain_root/bin/$tool_name" "$@"
+diff --git a/scripts/microfactory.bash b/scripts/microfactory.bash
+index 0cdb311f6..17640121e 100644
+--- a/scripts/microfactory.bash
++++ b/scripts/microfactory.bash
+@@ -20,23 +20,28 @@
+ #  ${OUT_DIR_COMMON_BASE}: Change the default out directory to
+ #    ${OUT_DIR_COMMON_BASE}/$(basename ${TOP})
+ 
+-# Ensure GOROOT is set to the in-tree version.
+-case $(uname) in
+-    Linux)
+-        case $(uname -m) in
+-            x86_64)
+-                export GOROOT="${TOP}/prebuilts/go/linux-x86/"
+-                ;;
+-            aarch64)
+-                export GOROOT="${TOP}/prebuilts/go/linux-arm64/"
+-                ;;
+-        esac
+-        ;;
+-    Darwin)
+-        export GOROOT="${TOP}/prebuilts/go/darwin-x86/"
+-        ;;
+-    *) echo "unknown OS:" $(uname) >&2 && exit 1;;
+-esac
++# Ensure GOROOT is set to the in-tree version, unless a native host Go
++# installation was explicitly selected by the host setup helper.
++if [[ -n "${ANDROID_GO_ROOT:-}" ]]; then
++    export GOROOT="${ANDROID_GO_ROOT}"
++else
++    case $(uname) in
++        Linux)
++            case $(uname -m) in
++                x86_64)
++                    export GOROOT="${TOP}/prebuilts/go/linux-x86/"
++                    ;;
++                aarch64)
++                    export GOROOT="${TOP}/prebuilts/go/linux-arm64/"
++                    ;;
++            esac
++            ;;
++        Darwin)
++            export GOROOT="${TOP}/prebuilts/go/darwin-x86/"
++            ;;
++        *) echo "unknown OS:" $(uname) >&2 && exit 1;;
++    esac
++fi
+ 
+ # Find the output directory
+ function getoutdir
+diff --git a/scripts/rust-musl-tool-wrapper.sh b/scripts/rust-musl-tool-wrapper.sh
+new file mode 100755
+index 000000000..212793ca6
+--- /dev/null
++++ b/scripts/rust-musl-tool-wrapper.sh
+@@ -0,0 +1,15 @@
++#!/bin/bash
++#
++# Execute a rustup-provided ARM64-musl host tool on a glibc ARM64 host.
++# The setup-arm64-host-tools helper creates the sibling links used below.
++
++set -e
++
++stage_root="$(cd "$(dirname "$0")/.." && pwd -P)"
++toolchain_root="$(readlink -f "$stage_root/toolchain-root")"
++musl_loader="$(readlink -f "$stage_root/musl-loader")"
++musl_runtime="$(readlink -f "$stage_root/musl-runtime")"
++tool_name="$(basename "$0")"
++
++exec "$musl_loader" --library-path "$toolchain_root/lib:$musl_runtime" \
++    "$toolchain_root/bin/$tool_name" "$@"
+diff --git a/scripts/rustc_wrapper.sh b/scripts/rustc_wrapper.sh
+index 6a249243a..91d3bb908 100644
+--- a/scripts/rustc_wrapper.sh
++++ b/scripts/rustc_wrapper.sh
+@@ -33,6 +33,9 @@ fi
+ 
+ exec_path=$1
+ shift
++# Android's Rust rules use -Z options.  The native Debian 1.88.0 toolchain is
++# stable-channel but supports them in bootstrap compatibility mode.
++export RUSTC_BOOTSTRAP=1
+ $exec_path "$@"
+ # Loop through arguments and determine if we emitted a dep file.
+ # If so do some post-processing on it.
+diff --git a/scripts/setup-arm64-host-tools.sh b/scripts/setup-arm64-host-tools.sh
+new file mode 100644
+index 000000000..f0c49b7cb
+--- /dev/null
++++ b/scripts/setup-arm64-host-tools.sh
+@@ -0,0 +1,310 @@
++#!/usr/bin/env bash
++#
++# Configure a Debian arm64 host for this Android tree. Source this file before
++# source build/envsetup.sh; it stages generated host adapters when needed.
++
++if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
++    echo "Source this file: source build/soong/scripts/setup-arm64-host-tools.sh" >&2
++    exit 1
++fi
++
++if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "aarch64" ]]; then
++    echo "This helper is for Linux aarch64 hosts." >&2
++    return 1
++fi
++
++top="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
++out_dir="${OUT_DIR:-$top/out}"
++missing=()
++for tool in go java javac clang ld.lld llvm-ar llvm-ranlib make perl pahole dtc lz4 mogrify rustup; do
++    command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
++done
++
++if ((${#missing[@]})); then
++    printf 'Missing ARM64 host tools: %s\n' "${missing[*]}" >&2
++    echo "Install the required Debian packages." >&2
++    return 1
++fi
++
++# ccache is optional, but when enabled it must be usable before Ninja starts.
++# Use the user's configured cache location by default; ccache.conf controls its
++# size (50G on this host).  Failing here avoids a late compiler-action error.
++if [[ -n "${USE_CCACHE:-}" && "${USE_CCACHE}" != "false" ]]; then
++    ccache_exec="${CCACHE_EXEC:-$(command -v ccache || true)}"
++    if [[ -z "$ccache_exec" || ! -x "$ccache_exec" ]]; then
++        echo "USE_CCACHE is enabled but CCACHE_EXEC is not an executable ccache binary." >&2
++        return 1
++    fi
++
++    ccache_dir="${CCACHE_DIR:-$HOME/.cache/ccache}"
++    if [[ -e "$ccache_dir" && ! -d "$ccache_dir" ]]; then
++        echo "CCACHE_DIR is not a directory: $ccache_dir" >&2
++        echo "Move the invalid path aside, create the directory, then source this helper again." >&2
++        return 1
++    fi
++    mkdir -p "$ccache_dir"
++    export CCACHE_EXEC="$ccache_exec"
++    export CCACHE_DIR="$ccache_dir"
++fi
++
++go_root="$(go env GOROOT)"
++go_version="$(go version | awk '{print $3}')"
++java_bin="$(readlink -f "$(command -v javac)")"
++java_home="$(cd "$(dirname "$java_bin")/.." && pwd -P)"
++java8_home="$top/prebuilts/jdk/jdk8/linux-x86"
++clang_bin="$(readlink -f "$(command -v clang)")"
++llvm_root="$(cd "$(dirname "$clang_bin")/.." && pwd -P)"
++llvm_major="$(clang --version | sed -n 's/.*version \([0-9][0-9]*\)\..*/\1/p' | head -n1)"
++rust_toolchain="${ANDROID_RUST_TOOLCHAIN:-1.88.0-aarch64-unknown-linux-musl}"
++rust_target="aarch64-unknown-linux-musl"
++rustc_path="$(rustup which rustc --toolchain "$rust_toolchain" 2>/dev/null || true)"
++if [[ -z "$rustc_path" || ! -x "$rustc_path" ]]; then
++    echo "Rust toolchain $rust_toolchain is not installed." >&2
++    echo "Install it with: rustup toolchain install $rust_toolchain" >&2
++    return 1
++fi
++rust_root="$(dirname "$(dirname "$(readlink -f "$rustc_path")")")"
++
++if [[ -z "$llvm_major" || ! -x "$llvm_root/bin/clang" ]]; then
++    echo "Could not determine the Debian LLVM installation from $clang_bin" >&2
++    return 1
++fi
++
++for jar in jre/lib/jce.jar jre/lib/rt.jar lib/tools.jar; do
++    if [[ ! -f "$java8_home/$jar" ]]; then
++        echo "The JDK 8 compatibility archive is missing: $java8_home/$jar" >&2
++        return 1
++    fi
++done
++
++if [[ "$go_version" != go1.24.* ]]; then
++    echo "LineageOS 23.2 requires Go 1.24; found $go_version." >&2
++    return 1
++fi
++
++for tool in rustc clippy-driver rustdoc rustfmt; do
++    if [[ ! -x "$rust_root/bin/$tool" ]]; then
++        echo "The Rust 1.88.0 toolchain is missing $rust_root/bin/$tool" >&2
++        return 1
++    fi
++done
++
++rust_stdlib_dir="$rust_root/lib/rustlib/$rust_target/lib"
++if ! compgen -G "$rust_stdlib_dir/libstd-*.rlib" >/dev/null || ! compgen -G "$rust_stdlib_dir/libstd-*.so" >/dev/null; then
++    echo "The Rust toolchain $rust_toolchain is missing ARM64 musl libstd artifacts." >&2
++    echo "Install them with: rustup target add $rust_target --toolchain $rust_toolchain" >&2
++    return 1
++fi
++
++# Rust procedural macros run on the build host.  A GNU-host rustc cannot load
++# the LinuxMusl host variants generated by Soong, so use the installed musl
++# toolchain.  Debian's glibc system does not provide its interpreter/runtime;
++# stage the already-built musl loader and Android's ARM64-musl LLVM unwinder.
++musl_loader="$out_dir/host/linux-arm64/lib64/libc_musl.so"
++musl_unwind="$(find "$top/prebuilts/clang/host/linux-x86" -path '*/lib/aarch64-unknown-linux-musl/libunwind.so' -type f -print | sort -V | tail -n1)"
++if [[ ! -x "$musl_loader" || -z "$musl_unwind" ]]; then
++    echo "The ARM64 musl Rust adapter needs $musl_loader and an ARM64-musl libunwind.so." >&2
++    echo "Run the existing host bootstrap once, then source this helper again." >&2
++    return 1
++fi
++rust_runtime="$out_dir/arm64-host-tools/rust-musl-runtime"
++mkdir -p "$rust_runtime"
++ln -sfn "$musl_loader" "$rust_runtime/libc_musl.so"
++ln -sfn "$musl_unwind" "$rust_runtime/libgcc_s.so.1"
++rust_version="$("$musl_loader" --library-path "$rust_root/lib:$rust_runtime" "$rust_root/bin/rustc" --version | awk '{print $2}')"
++if [[ "$rust_version" != "1.88.0" ]]; then
++    echo "LineageOS 23.2 requires Rust 1.88.0; found $rust_version in $rust_toolchain." >&2
++    return 1
++fi
++
++# Soong expects a versioned prebuilt layout.  Keep the adapter in OUT_DIR so
++# system packages never appear as source-tree prebuilts.
++go_stage="$out_dir/arm64-host-tools/go"
++go_pkg_dir="$go_stage/pkg/linux_arm64"
++go_cache="$out_dir/arm64-host-tools/go-cache"
++clang_base="$out_dir/arm64-host-tools/clang"
++clang_version="clang-system"
++clang_link="$clang_base/linux-arm64/$clang_version"
++clang_launcher="$top/build/soong/scripts/clang-arm64-host-wrapper.sh"
++bindgen_bin="$out_dir/arm64-host-tools/debian-bindgen/usr/bin/bindgen"
++mesa_tools_dir="$out_dir/arm64-host-tools/mesa-build-dep/bin"
++mtools_stage="$out_dir/arm64-host-tools/mtools/usr/bin"
++bootmgr_tools_dir="$out_dir/arm64-host-tools/bootmgr-tools/bin"
++rust_base="$out_dir/arm64-host-tools/rust"
++rust_link="$rust_base/linux-arm64/$rust_version"
++rust_musl_link="$rust_base/linux-musl-arm64/$rust_version"
++rust_source_link="$top/prebuilts/rust/linux-musl-arm64"
++rust_launcher="$top/build/soong/scripts/rust-musl-tool-wrapper.sh"
++openssl_stage="$top/prebuilts/openssl/linux-arm64"
++openssl_version="3.5.6"
++openssl_source_root="${ANDROID_OPENSSL_SOURCE_ROOT:-$out_dir/arm64-host-tools/openssl-source}"
++openssl_source_dir="$openssl_source_root/openssl-$openssl_version"
++openssl_sysroot="$top/prebuilts/build-tools/sysroots/aarch64-unknown-linux-musl"
++mkdir -p "$(dirname "$clang_link")"
++mkdir -p "$(dirname "$rust_link")"
++mkdir -p "$(dirname "$rust_musl_link")"
++mkdir -p "$go_stage/pkg"
++mkdir -p "$bootmgr_tools_dir"
++# CPython 3.13 needs OpenSSL APIs that BoringSSL does not implement. Debian's
++# static archives are glibc objects, so build matching ARM64-musl archives from
++# the versioned Debian source instead of linking them into Soong's musl tools.
++if [[ ! -f "$openssl_stage/.lineage-arm64-musl-openssl-$openssl_version" ]]; then
++    if [[ ! -d "$openssl_source_dir" ]]; then
++        command -v apt-get >/dev/null 2>&1 || {
++            echo "apt-get is required to obtain OpenSSL $openssl_version source." >&2
++            return 1
++        }
++        mkdir -p "$openssl_source_root"
++        echo "Fetching Debian OpenSSL $openssl_version source for the ARM64-musl host adapter..."
++        (cd "$openssl_source_root" && apt-get source "openssl=$openssl_version") || return 1
++    fi
++    [[ -d "$openssl_source_dir" ]] || {
++        echo "Expected OpenSSL source directory is missing: $openssl_source_dir" >&2
++        return 1
++    }
++    echo "Building OpenSSL $openssl_version for aarch64-linux-musl..."
++    (
++        cd "$openssl_source_dir" || exit
++        CC="${CC:-clang}" AR="${AR:-llvm-ar}" RANLIB="${RANLIB:-llvm-ranlib}" \
++            CFLAGS="-target aarch64-linux-musl --sysroot=$openssl_sysroot -fPIC" \
++            LDFLAGS="-target aarch64-linux-musl --sysroot=$openssl_sysroot -fuse-ld=lld" \
++            ./Configure linux-aarch64 no-shared no-tests no-apps no-docs \
++                no-legacy no-module no-zstd no-zlib -fPIC && \
++            make -j2 build_libs
++    ) || return 1
++    mkdir -p "$openssl_stage/include/openssl" "$openssl_stage/lib"
++    cp -a "$openssl_source_dir/include/openssl/." "$openssl_stage/include/openssl/"
++    install -m 0644 "$openssl_source_dir/libssl.a" "$openssl_source_dir/libcrypto.a" \
++        "$openssl_stage/lib/"
++    printf '%s\n' "$openssl_version" > "$openssl_stage/.lineage-arm64-musl-openssl-$openssl_version"
++fi
++for entry in api bin misc src; do
++    ln -sfn "$go_root/$entry" "$go_stage/$entry"
++done
++ln -sfn "$go_root/pkg/include" "$go_stage/pkg/include"
++ln -sfn "$go_root/pkg/tool" "$go_stage/pkg/tool"
++if [[ ! -f "$go_pkg_dir/fmt.a" || ! -f "$go_pkg_dir/runtime.a" ]]; then
++    echo "Staging Go standard-library archives for Android's microfactory..."
++    mkdir -p "$go_pkg_dir" "$go_cache"
++    GOCACHE="$go_cache" go list -export -json std | \
++        python3 "$top/build/soong/scripts/stage_go_stdlib.py" "$go_pkg_dir"
++fi
++if [[ -L "$clang_link" ]]; then
++    rm -f "$clang_link"
++elif [[ -e "$clang_link" && ! -f "$clang_link/.lineage-arm64-clang-adapter" && \
++        ! -L "$clang_link/toolchain-root" ]]; then
++    echo "$clang_link exists and is not the generated ARM64 LLVM adapter." >&2
++    return 1
++fi
++mkdir -p "$clang_link/bin"
++ln -sfn "$llvm_root" "$clang_link/toolchain-root"
++for entry in "$llvm_root"/*; do
++    entry_name="$(basename "$entry")"
++    [[ "$entry_name" == "bin" ]] && continue
++    ln -sfn "$entry" "$clang_link/$entry_name"
++done
++for tool_path in "$llvm_root/bin/"*; do
++    tool_name="$(basename "$tool_path")"
++    case "$tool_name" in
++        clang|clang++|clang-[0-9]*|clang++-[0-9]*)
++            ln -sfn "$clang_launcher" "$clang_link/bin/$tool_name"
++            ;;
++        *)
++            ln -sfn "$tool_path" "$clang_link/bin/$tool_name"
++            ;;
++    esac
++done
++touch "$clang_link/.lineage-arm64-clang-adapter"
++for rust_stage in "$rust_link" "$rust_musl_link"; do
++    if [[ -L "$rust_stage" ]]; then
++        rm -f "$rust_stage"
++    elif [[ -e "$rust_stage" && ! -f "$rust_stage/.lineage-arm64-rust-adapter" && \
++            ( ! -L "$rust_stage/toolchain-root" || ! -L "$rust_stage/musl-loader" ) ]]; then
++            echo "$rust_stage exists and is not the generated ARM64 Rust adapter." >&2
++            return 1
++    fi
++    mkdir -p "$rust_stage/bin" "$rust_stage/lib64"
++    ln -sfn "$rust_root" "$rust_stage/toolchain-root"
++    ln -sfn "$rust_root/lib" "$rust_stage/lib"
++    ln -sfn "$rust_runtime" "$rust_stage/musl-runtime"
++    ln -sfn "$musl_loader" "$rust_stage/musl-loader"
++    ln -sfn "$rust_runtime/libgcc_s.so.1" "$rust_stage/lib64/libgcc_s.so.1"
++    for tool_path in "$rust_root/bin/"*; do
++        ln -sfn "$rust_launcher" "$rust_stage/bin/$(basename "$tool_path")"
++    done
++    touch "$rust_stage/.lineage-arm64-rust-adapter"
++done
++if [[ -e "$rust_source_link" && ! -L "$rust_source_link" ]]; then
++    echo "$rust_source_link exists and is not the generated ARM64 Rust adapter." >&2
++    return 1
++fi
++ln -sfn "$rust_base/linux-musl-arm64" "$rust_source_link"
++
++if [[ ! -x "$bindgen_bin" ]]; then
++    echo "The native ARM64 bindgen adapter is missing: $bindgen_bin" >&2
++    echo "Stage it with: cd /tmp && apt-get download bindgen && mkdir -p $out_dir/arm64-host-tools/debian-bindgen && dpkg-deb -x bindgen_*_arm64.deb $out_dir/arm64-host-tools/debian-bindgen" >&2
++    return 1
++fi
++
++# Mesa's checked-in build-dependency bundle contains x86-64 helper binaries.
++# Meson invokes glslangValidator on the build host, so stage Debian's native
++# ARM64 implementation ahead of that bundle without modifying prebuilts/.
++if [[ ! -x /usr/bin/glslangValidator ]]; then
++    echo "The native ARM64 Mesa adapter requires /usr/bin/glslangValidator (package: glslang-tools)." >&2
++    return 1
++fi
++mkdir -p "$mesa_tools_dir"
++ln -sfn /usr/bin/glslangValidator "$mesa_tools_dir/glslangValidator"
++
++# The checked-in boot-manager mtools bundle is x86-64 only.  Prefer Debian's
++# native package, but also accept a package extracted into OUT_DIR so a build
++# host without sudo can use `apt-get download mtools` and `dpkg-deb -x`.
++mformat_exec="$(command -v mformat || true)"
++mcopy_exec="$(command -v mcopy || true)"
++if [[ -z "$mformat_exec" || -z "$mcopy_exec" ]]; then
++    mformat_exec="$mtools_stage/mformat"
++    mcopy_exec="$mtools_stage/mcopy"
++fi
++if [[ ! -x "$mformat_exec" || ! -x "$mcopy_exec" ]]; then
++    echo "Native ARM64 mtools are missing (mformat and mcopy)." >&2
++    echo "Install package mtools, or stage it with: cd /tmp && apt-get download mtools && mkdir -p $out_dir/arm64-host-tools/mtools && dpkg-deb -x mtools_*_arm64.deb $out_dir/arm64-host-tools/mtools" >&2
++    return 1
++fi
++ln -sfn "$mformat_exec" "$bootmgr_tools_dir/mformat"
++ln -sfn "$mcopy_exec" "$bootmgr_tools_dir/mcopy"
++
++export ANDROID_GO_ROOT="$go_stage"
++export GOCACHE="$go_cache"
++export OVERRIDE_ANDROID_JAVA_HOME="$java_home"
++# JDK 8 is only used as a source of bootclasspath JARs.  Its executables are
++# x86 and must not be selected on an ARM64 host.
++export OVERRIDE_ANDROID_JAVA8_HOME="$java8_home"
++# These old global overrides also change Android.bp source paths.  The native
++# compiler must instead be configured through the host-only interface below.
++unset LLVM_PREBUILTS_BASE LLVM_PREBUILTS_VERSION LLVM_RELEASE_VERSION
++export ANDROID_HOST_LLVM_PATH="$clang_link"
++export ANDROID_HOST_LLVM_RELEASE_VERSION="$llvm_major"
++export ANDROID_HOST_BINDGEN="$bindgen_bin"
++export ANDROID_HOST_MESA_TOOLS_PATH="$mesa_tools_dir"
++export ANDROID_HOST_BOOTMGR_TOOLS_PATH="$bootmgr_tools_dir"
++export ANDROID_HOST_LZ4="$(command -v lz4)"
++export ANDROID_HOST_PAHOLE="$(command -v pahole)"
++export TARGET_KERNEL_CLANG_PATH="$clang_link"
++export CCACHE_COMPILERTYPE=clang
++# Soong selects LinuxMusl for native ARM64 hosts.  Make must use the same
++# setting so both systems publish host tools under out/host/linux-arm64.
++export USE_HOST_MUSL=true
++# Debian LLVM 19 is older than some Android-prebuilt warning suppressions.
++# Soong applies this opt-in to common target and host C/C++ command lines.
++export ALLOW_UNKNOWN_WARNING_OPTION=true
++# Debian LLD does not ship Android's ARM64 MLGO register-allocation advisor.
++# Keep ThinLTO enabled but omit only that unavailable optimization model.
++export THINLTO_USE_MLGO=false
++# header-abi-{dumper,linker,diff} are only shipped as x86 host prebuilts.
++# Disable source ABI dump generation until native ARM64 variants are available;
++# this does not disable compilation, linking, or packaging of target modules.
++export SKIP_ABI_CHECKS=true
++export RUST_PREBUILTS_BASE="$rust_base"
++export RUST_PREBUILTS_VERSION="$rust_version"
++
++echo "Configured native ARM64 host tools: Go $go_root, Java $java_home, LLVM $llvm_root, Rust $rust_toolchain"
+diff --git a/scripts/stage_go_stdlib.py b/scripts/stage_go_stdlib.py
+new file mode 100644
+index 000000000..da5974fb2
+--- /dev/null
++++ b/scripts/stage_go_stdlib.py
+@@ -0,0 +1,44 @@
++#!/usr/bin/env python3
++"""Copy Go's cached standard-library export archives into a GOROOT layout."""
++
++import json
++import shutil
++import sys
++from pathlib import Path
++
++
++def packages(stream):
++    decoder = json.JSONDecoder()
++    content = stream.read()
++    offset = 0
++    while offset < len(content):
++        while offset < len(content) and content[offset].isspace():
++            offset += 1
++        if offset == len(content):
++            break
++        package, offset = decoder.raw_decode(content, offset)
++        yield package
++
++
++def main():
++    if len(sys.argv) != 2:
++        raise SystemExit(f"usage: {sys.argv[0]} <pkg/linux_arm64 directory>")
++
++    destination_root = Path(sys.argv[1])
++    copied = 0
++    for package in packages(sys.stdin):
++        import_path = package.get("ImportPath")
++        export = package.get("Export")
++        if not import_path or not export:
++            continue
++        destination = destination_root / f"{import_path}.a"
++        destination.parent.mkdir(parents=True, exist_ok=True)
++        shutil.copy2(export, destination)
++        copied += 1
++
++    if copied == 0:
++        raise SystemExit("go list did not provide any standard-library export archives")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/test_suites/test_suites.go b/test_suites/test_suites.go
+index 9b7961ee0..013b7b857 100644
+--- a/test_suites/test_suites.go
++++ b/test_suites/test_suites.go
+@@ -1049,7 +1049,9 @@ func buildSharedReport(
+ }
+ 
+ func addJdkToZip(ctx android.SingletonContext, command *android.RuleBuilderCommand, subdir string) {
+-	jdkHome := filepath.Dir(ctx.Config().Getenv("ANDROID_JAVA_HOME")) + "/linux-x86"
++	// Compatibility test suites carry the checked-in x86 JDK.  The build host's
++	// ANDROID_JAVA_HOME may point at a native system JDK outside the source tree.
++	jdkHome := "prebuilts/jdk/jdk21/linux-x86"
+ 	glob := jdkHome + "/**/*"
+ 	files, err := ctx.GlobWithDeps(glob, nil)
+ 	if err != nil {
+diff --git a/ui/build/config.go b/ui/build/config.go
+index 1d793ad45..ce7537aad 100644
+--- a/ui/build/config.go
++++ b/ui/build/config.go
+@@ -563,6 +563,9 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
+ func ConfigJavaEnvironment(ctx Context, config *configImpl) {
+ 	// Configure Java-related variables, including adding it to $PATH
+ 	java8Home := filepath.Join("prebuilts/jdk/jdk8", config.HostPrebuiltTag())
++	if override, ok := config.environ.Get("OVERRIDE_ANDROID_JAVA8_HOME"); ok {
++		java8Home = override
++	}
+ 	java21Home := filepath.Join("prebuilts/jdk/jdk21", config.HostPrebuiltTag())
+ 	java25Home := filepath.Join("prebuilts/jdk/jdk25", config.HostPrebuiltTag())
+ 	javaHome := func() string {
+@@ -1845,13 +1848,19 @@ func (c *configImpl) NinjaBin() string {
+ func (c *configImpl) N2Bin() string {
+ 	path := c.PrebuiltBuildTool("n2")
+ 	// Use musl instead of glibc because glibc on the build server is old and has bugs
+-	return strings.ReplaceAll(path, "/linux-x86/", "/linux_musl-x86/")
++	if c.PrebuiltOS() == "linux-x86" {
++		return strings.ReplaceAll(path, "/linux-x86/", "/linux_musl-x86/")
++	}
++	return path
+ }
+ 
+ func (c *configImpl) SisoBin() string {
+ 	path := c.PrebuiltBuildTool("siso")
+ 	// Use musl instead of glibc because glibc on the build server is old and has bugs
+-	return strings.ReplaceAll(path, "/linux-x86/", "/linux_musl-x86/")
++	if c.PrebuiltOS() == "linux-x86" {
++		return strings.ReplaceAll(path, "/linux-x86/", "/linux_musl-x86/")
++	}
++	return path
+ }
+ 
+ func (c *configImpl) PrebuiltBuildTool(name string) string {
+diff --git a/ui/build/sandbox_linux.go b/ui/build/sandbox_linux.go
+index ca8e8c2b8..67f141090 100644
+--- a/ui/build/sandbox_linux.go
++++ b/ui/build/sandbox_linux.go
+@@ -47,10 +47,6 @@ var (
+ 	}
+ )
+ 
+-const (
+-	nsjailPath = "prebuilts/build-tools/linux-x86/bin/nsjail"
+-)
+-
+ var sandboxConfig struct {
+ 	once sync.Once
+ 
+@@ -117,6 +113,7 @@ func (c *Cmd) sandboxSupported() bool {
+ 			"--",
+ 			"/bin/bash", "-c", `if [ $(hostname) == "android-build" ]; then echo "Android" "Success"; else echo Failure; fi`)
+ 
++		nsjailPath := c.config.PrebuiltBuildTool("nsjail")
+ 		cmd := exec.CommandContext(c.ctx.Context, nsjailPath, sandboxArgs...)
+ 
+ 		cmd.Env = c.config.Environment().Environ()
+@@ -347,7 +344,7 @@ func (c *Cmd) wrapSandbox() {
+ 	sandboxArgs = append(sandboxArgs, "--")
+ 
+ 	c.Args = append(sandboxArgs, c.Args[1:]...)
+-	c.Path = nsjailPath
++	c.Path = c.config.PrebuiltBuildTool("nsjail")
+ 
+ 	env := Environment(c.Env)
+ 	if _, hasUser := env.Get("USER"); hasUser {
+-- 
+2.47.3

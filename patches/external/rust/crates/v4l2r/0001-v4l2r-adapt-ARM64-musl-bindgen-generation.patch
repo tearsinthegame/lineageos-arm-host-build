@@ -1,0 +1,82 @@
+From 65460268c8483980c6ca4f667b4c8d993dfb7adc Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] v4l2r: adapt ARM64 musl bindgen generation
+
+Change-Id: Idf7489ed67d684851a1f8c8b4b7d816a3e76f3a8
+
+diff --git a/android/Android.bp b/android/Android.bp
+index 4217e06..bdbff3d 100644
+--- a/android/Android.bp
++++ b/android/Android.bp
+@@ -2,30 +2,16 @@ package {
+     default_applicable_licenses: ["external_rust_crates_v4l2r_license"],
+ }
+ 
+-rust_binary_host {
+-    name: "v4l2r_bindgen_build",
+-    crate_root: "build.rs",
+-    srcs: [
+-        ":libv4l2r_sources",
+-    ],
+-    rustlibs: [
+-        "libbindgen",
+-        "libbindgen_cmd",
+-    ],
+-    lints: "android",
+-    clippy_lints: "android",
+-    product_available: true,
+-    vendor_available: true,
+-    host_cross_supported: false,
+-    compile_multilib: "first",
+-}
+-
+ rust_bindgen {
+     name: "libv4l2r_bindgen",
+     crate_name: "v4l2r_bindgen",
+-    custom_bindgen: "v4l2r_bindgen_build",
+     wrapper_src: "android_wrapper.h",
+     source_stem: "bindings",
++    bindgen_flags: [
++        "--with-derive-partialeq",
++        "--with-derive-eq",
++        "--with-derive-default",
++    ],
+     cflags: ["-I external/rust/crates/v4l2r/lib"],
+     host_supported: true,
+     apex_available: [
+diff --git a/lib/src/controls/codec.rs b/lib/src/controls/codec.rs
+index 440d6ef..c930777 100644
+--- a/lib/src/controls/codec.rs
++++ b/lib/src/controls/codec.rs
+@@ -18,17 +18,17 @@ bitflags! {
+     /// FWHT Flags.
+     #[derive(Clone, Copy, Debug)]
+     pub struct FwhtFlags: u32 {
+-        const INTERLACED = bindings::V4L2_FWHT_FL_IS_INTERLACED as u32;
+-        const BOTTOM_FIRST = bindings::V4L2_FWHT_FL_IS_BOTTOM_FIRST as u32;
+-        const ALTERNATE = bindings::V4L2_FWHT_FL_IS_ALTERNATE as u32;
+-        const BOTTOM_FIELD = bindings::V4L2_FWHT_FL_IS_BOTTOM_FIELD as u32;
+-        const UNCOMPRESSED = bindings::V4L2_FWHT_FL_LUMA_IS_UNCOMPRESSED as u32;
+-        const CB_COMPRESSED = bindings::V4L2_FWHT_FL_CB_IS_UNCOMPRESSED as u32;
+-        const CR_COMPRESSED = bindings::V4L2_FWHT_FL_CR_IS_UNCOMPRESSED as u32;
+-        const CHROMA_FULL_HEIGHT = bindings::V4L2_FWHT_FL_CHROMA_FULL_HEIGHT as u32;
+-        const CHROMA_FULL_WIDTH = bindings::V4L2_FWHT_FL_CHROMA_FULL_WIDTH as u32;
+-        const ALPHA_UNCOMPRESSED = bindings::V4L2_FWHT_FL_ALPHA_IS_UNCOMPRESSED as u32;
+-        const I_FRAME = bindings::V4L2_FWHT_FL_I_FRAME as u32;
++        const INTERLACED = bindings::Fix753_V4L2_FWHT_FL_IS_INTERLACED as u32;
++        const BOTTOM_FIRST = bindings::Fix753_V4L2_FWHT_FL_IS_BOTTOM_FIRST as u32;
++        const ALTERNATE = bindings::Fix753_V4L2_FWHT_FL_IS_ALTERNATE as u32;
++        const BOTTOM_FIELD = bindings::Fix753_V4L2_FWHT_FL_IS_BOTTOM_FIELD as u32;
++        const UNCOMPRESSED = bindings::Fix753_V4L2_FWHT_FL_LUMA_IS_UNCOMPRESSED as u32;
++        const CB_COMPRESSED = bindings::Fix753_V4L2_FWHT_FL_CB_IS_UNCOMPRESSED as u32;
++        const CR_COMPRESSED = bindings::Fix753_V4L2_FWHT_FL_CR_IS_UNCOMPRESSED as u32;
++        const CHROMA_FULL_HEIGHT = bindings::Fix753_V4L2_FWHT_FL_CHROMA_FULL_HEIGHT as u32;
++        const CHROMA_FULL_WIDTH = bindings::Fix753_V4L2_FWHT_FL_CHROMA_FULL_WIDTH as u32;
++        const ALPHA_UNCOMPRESSED = bindings::Fix753_V4L2_FWHT_FL_ALPHA_IS_UNCOMPRESSED as u32;
++        const I_FRAME = bindings::Fix753_V4L2_FWHT_FL_I_FRAME as u32;
+     }
+ }
+ 
+-- 
+2.47.3

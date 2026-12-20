@@ -1,0 +1,145 @@
+From 7de3954d8a0da6fd4ef3c9f27c5d3d4cbbf81503 Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] lineage: configure native ARM64 kernel and host adapters
+
+Change-Id: I0155f1e88fe39d32cf9ac328d0a294a86454dbc6
+
+diff --git a/build/tasks/build-manifest_xml.mk b/build/tasks/build-manifest_xml.mk
+index 5f549679..4e1cadda 100644
+--- a/build/tasks/build-manifest_xml.mk
++++ b/build/tasks/build-manifest_xml.mk
+@@ -16,9 +16,16 @@ ifdef MANIFEST_EXCLUDES
+ MANIFEST_EXCLUDES := |$(MANIFEST_EXCLUDES)
+ endif
+ 
++BUILD_MANIFEST_PYTHON3 := python3
++ifeq ($(HOST_ARCH),arm64)
++# Ninja's restricted PATH maps python3 to a bundled launcher without _ssl.
++# The repo client imports ssl, so use Debian Python on the native host.
++BUILD_MANIFEST_PYTHON3 := /usr/bin/python3
++endif
++
+ $(INSTALLED_BUILD_MANIFEST_XML_TARGET):
+ 	mkdir -p $(dir $@)
+-	REPO_TRACE=0 python3 .repo/repo/repo manifest -o - -r | grep -Ev "proprietary_$(MANIFEST_EXCLUDES)" > $@
++	REPO_TRACE=0 $(BUILD_MANIFEST_PYTHON3) .repo/repo/repo manifest -o - -r | grep -Ev "proprietary_$(MANIFEST_EXCLUDES)" > $@
+ 
+ .PHONY: build-manifest.xml
+ build-manifest.xml: $(INSTALLED_BUILD_MANIFEST_XML_TARGET)
+diff --git a/config/BoardConfigKernel.mk b/config/BoardConfigKernel.mk
+index 3459674b..2cfdcacf 100644
+--- a/config/BoardConfigKernel.mk
++++ b/config/BoardConfigKernel.mk
+@@ -102,9 +102,16 @@ else
+     # Use the default version of clang if TARGET_KERNEL_CLANG_VERSION hasn't been set by the device config
+     KERNEL_CLANG_VERSION := $(LLVM_AOSP_PREBUILTS_VERSION)
+ endif
+-TARGET_KERNEL_CLANG_PATH ?= $(BUILD_TOP)/prebuilts/clang/host/$(HOST_PREBUILT_TAG)/$(KERNEL_CLANG_VERSION)
++TARGET_KERNEL_CLANG_PATH ?= $(LLVM_PREBUILTS_BASE)/$(HOST_PREBUILT_TAG)/$(KERNEL_CLANG_VERSION)
+ 
+ TARGET_KERNEL_RUST_VERSION ?= $(RUST_AOSP_PREBUILTS_VERSION)
++ifeq ($(HOST_ARCH),arm64)
++KERNEL_RUST_BIN := $(RUST_PREBUILTS_BASE)/$(HOST_PREBUILT_TAG)/$(TARGET_KERNEL_RUST_VERSION)/bin
++KERNEL_RUSTC := $(KERNEL_RUST_BIN)/rustc
++KERNEL_RUST_LIB_SRC := $(KERNEL_RUST_BIN)/../toolchain-root/lib/rustlib/src/rust/library
++else
++KERNEL_RUST_BIN := $(BUILD_TOP)/prebuilts/rust/$(HOST_PREBUILT_TAG)/$(TARGET_KERNEL_RUST_VERSION)/bin
++endif
+ 
+ ifneq ($(USE_CCACHE),)
+     ifneq ($(CCACHE_EXEC),)
+@@ -195,7 +202,11 @@ ifneq ($(KERNEL_NO_GCC), true)
+         endif
+     endif
+ 
+-    KERNEL_MAKE_FLAGS += HOSTCFLAGS="-I/usr/include -I/usr/include/x86_64-linux-gnu" HOSTLDFLAGS="-L/usr/lib/x86_64-linux-gnu -L/usr/lib64 -fuse-ld=lld"
++    ifeq ($(HOST_ARCH),arm64)
++        KERNEL_MAKE_FLAGS += HOSTCFLAGS="-I/usr/include -I/usr/include/aarch64-linux-gnu" HOSTLDFLAGS="-L/usr/lib/aarch64-linux-gnu -L/usr/lib64 -fuse-ld=lld"
++    else
++        KERNEL_MAKE_FLAGS += HOSTCFLAGS="-I/usr/include -I/usr/include/x86_64-linux-gnu" HOSTLDFLAGS="-L/usr/lib/x86_64-linux-gnu -L/usr/lib64 -fuse-ld=lld"
++    endif
+ 
+     ifeq ($(KERNEL_ARCH),arm64)
+         # Add 32-bit GCC to PATH so that arm-linux-androidkernel-as is available for CONFIG_COMPAT_VDSO
+@@ -222,10 +233,18 @@ else
+         KERNEL_HOST_C_LD_FLAGS_SYSROOT := --sysroot=$(BUILD_TOP)/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8/sysroot
+     endif
+ 
+-    KERNEL_MAKE_FLAGS += HOSTCFLAGS="$(KERNEL_HOST_C_LD_FLAGS_SYSROOT) -I$(BUILD_TOP)/prebuilts/kernel-build-tools/linux-x86/include"
+-    KERNEL_MAKE_FLAGS += HOSTLDFLAGS="$(KERNEL_HOST_C_LD_FLAGS_SYSROOT) -Wl,-rpath,$(BUILD_TOP)/prebuilts/kernel-build-tools/linux-x86/lib64 -L $(BUILD_TOP)/prebuilts/kernel-build-tools/linux-x86/lib64 -fuse-ld=lld --rtlib=compiler-rt"
++    ifeq ($(HOST_ARCH),arm64)
++        # gendwarfksyms links libdw and libelf on the build host.  The bundled
++        # kernel-build-tools copies are x86-64, so use Debian's native headers
++        # and libraries for an ARM64 host.
++        KERNEL_MAKE_FLAGS += HOSTCFLAGS="$(KERNEL_HOST_C_LD_FLAGS_SYSROOT) -I/usr/include -I/usr/include/aarch64-linux-gnu"
++        KERNEL_MAKE_FLAGS += HOSTLDFLAGS="$(KERNEL_HOST_C_LD_FLAGS_SYSROOT) -L/usr/lib/aarch64-linux-gnu -L/usr/lib64 -fuse-ld=lld --rtlib=compiler-rt"
++    else
++        KERNEL_MAKE_FLAGS += HOSTCFLAGS="$(KERNEL_HOST_C_LD_FLAGS_SYSROOT) -I$(BUILD_TOP)/prebuilts/kernel-build-tools/linux-x86/include"
++        KERNEL_MAKE_FLAGS += HOSTLDFLAGS="$(KERNEL_HOST_C_LD_FLAGS_SYSROOT) -Wl,-rpath,$(BUILD_TOP)/prebuilts/kernel-build-tools/linux-x86/lib64 -L $(BUILD_TOP)/prebuilts/kernel-build-tools/linux-x86/lib64 -fuse-ld=lld --rtlib=compiler-rt"
++    endif
+ 
+-    TOOLS_PATH_OVERRIDE += PATH=$(BUILD_TOP)/prebuilts/tools-lineage/$(HOST_PREBUILT_TAG)/bin:$(TARGET_KERNEL_CLANG_PATH)/bin:$(BUILD_TOP)/prebuilts/rust/$(HOST_PREBUILT_TAG)/$(TARGET_KERNEL_RUST_VERSION)/bin:$(BUILD_TOP)/prebuilts/clang-tools/$(HOST_PREBUILT_TAG)/bin:$$PATH
++    TOOLS_PATH_OVERRIDE += PATH=$(BUILD_TOP)/prebuilts/tools-lineage/$(HOST_PREBUILT_TAG)/bin:$(TARGET_KERNEL_CLANG_PATH)/bin:$(KERNEL_RUST_BIN):$(BUILD_TOP)/prebuilts/clang-tools/$(HOST_PREBUILT_TAG)/bin:$$PATH
+ endif
+ 
+ # Set DTBO image locations so the build system knows to build them
+@@ -252,8 +271,12 @@ ifneq ($(TARGET_KERNEL_CLANG_COMPILE), false)
+     endif
+ endif
+ 
+-# Pass prebuilt LZ4 path
++# Use system lz4/pahole on arm64, where AOSP only ships x86 kernel tools.
++ifeq ($(HOST_ARCH),arm64)
++KERNEL_MAKE_FLAGS += LZ4=$(or $(ANDROID_HOST_LZ4),/usr/bin/lz4)
++else
+ KERNEL_MAKE_FLAGS += LZ4=$(BUILD_TOP)/prebuilts/kernel-build-tools/linux-x86/bin/lz4
++endif
+ 
+ # Since Linux 4.16, flex and bison are required
+ KERNEL_MAKE_FLAGS += LEX=$(BUILD_TOP)/prebuilts/build-tools/$(HOST_PREBUILT_TAG)/bin/flex
+@@ -262,11 +285,24 @@ KERNEL_MAKE_FLAGS += M4=$(BUILD_TOP)/prebuilts/build-tools/$(HOST_PREBUILT_TAG)/
+ TOOLS_PATH_OVERRIDE += BISON_PKGDATADIR=$(BUILD_TOP)/prebuilts/build-tools/common/bison
+ 
+ # Since Linux 5.10, pahole is required
++ifeq ($(HOST_ARCH),arm64)
++KERNEL_MAKE_FLAGS += PAHOLE=$(or $(ANDROID_HOST_PAHOLE),/usr/bin/pahole)
++else
+ KERNEL_MAKE_FLAGS += PAHOLE=$(BUILD_TOP)/prebuilts/kernel-build-tools/linux-x86/bin/pahole
++endif
+ 
+ # Rust bindgen wants matching Clang and libclang versions
+ KERNEL_MAKE_FLAGS += LIBCLANG_PATH=$(TARGET_KERNEL_CLANG_PATH)/lib
+ 
++# Kconfig probes Rust before it considers CONFIG_RUST and CONFIG_ASHMEM.  The
++# native host adapter must therefore pass its compiler, bindgen adapter, and
++# standard-library sources explicitly instead of relying on PATH defaults.
++ifeq ($(HOST_ARCH),arm64)
++KERNEL_MAKE_FLAGS += RUSTC=$(KERNEL_RUSTC)
++KERNEL_MAKE_FLAGS += BINDGEN=$(ANDROID_HOST_BINDGEN)
++KERNEL_MAKE_FLAGS += RUST_LIB_SRC=$(KERNEL_RUST_LIB_SRC)
++endif
++
+ # Set the out dir for the kernel's O= arg
+ # This needs to be an absolute path, so only set this if the standard out dir isn't used
+ OUT_DIR_PREFIX := $(shell echo $(OUT_DIR) | sed -e 's|/target/.*$$||g')
+diff --git a/config/BoardConfigSoong.mk b/config/BoardConfigSoong.mk
+index 9b0598db..febcb4e9 100644
+--- a/config/BoardConfigSoong.mk
++++ b/config/BoardConfigSoong.mk
+@@ -32,6 +32,13 @@ ifneq ($(TARGET_BOOTANIMATION),)
+ $(call soong_config_set,lineage_bootanimation,prebuilt_file,$(TARGET_BOOTANIMATION))
+ endif
+ 
++# The ARM64 Python launcher prebuilt contains the pure-Python standard library
++# but not native extension modules such as _ssl.  Build CPython for this host
++# so sandboxed python_binary_host tools have a complete runtime.
++ifeq ($(HOST_ARCH),arm64)
++$(call soong_config_set_bool,cpython3,force_build_host,true)
++endif
++
+ # Charger
+ lineage_charger_density := mdpi
+ ifneq (,$(TARGET_SCREEN_DENSITY))
+-- 
+2.47.3

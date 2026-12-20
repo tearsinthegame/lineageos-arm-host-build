@@ -1,0 +1,244 @@
+From b7e55610defdc41f3bb4e583e21bf42f3d3e9f23 Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] rust-crates: use host bindgen adapters on ARM64
+
+Change-Id: Iaba6f1202e795bb0451520f2b97c3ca6023f9487
+
+diff --git a/crates/libbpf-sys/Android.bp b/crates/libbpf-sys/Android.bp
+index c24e625c6..0f449520f 100644
+--- a/crates/libbpf-sys/Android.bp
++++ b/crates/libbpf-sys/Android.bp
+@@ -29,16 +29,9 @@ rust_library {
+     min_sdk_version: "29",
+ }
+ 
+-rust_binary_host {
++sh_binary_host {
+     name: "libbpf_bindgen_build",
+-    host_cross_supported: false,
+-    srcs: ["android/build.rs"],
+-    rustlibs: [
+-        "libbindgen",
+-        "libbindgen_cmd",
+-    ],
+-    lints: "android",
+-    clippy_lints: "android",
++    src: "android/build.rs",
+ }
+ 
+ rust_bindgen {
+diff --git a/crates/libbpf-sys/android/bindgen_modules.bp.fragment b/crates/libbpf-sys/android/bindgen_modules.bp.fragment
+index 2838d8d84..9bdcc1045 100644
+--- a/crates/libbpf-sys/android/bindgen_modules.bp.fragment
++++ b/crates/libbpf-sys/android/bindgen_modules.bp.fragment
+@@ -1,13 +1,6 @@
+-rust_binary_host {
++sh_binary_host {
+     name: "libbpf_bindgen_build",
+-    host_cross_supported: false,
+-    srcs: ["android/build.rs"],
+-    rustlibs: [
+-        "libbindgen",
+-        "libbindgen_cmd",
+-    ],
+-    lints: "android",
+-    clippy_lints: "android",
++    src: "android/build.rs",
+ }
+ 
+ rust_bindgen {
+diff --git a/crates/libbpf-sys/android/build.rs b/crates/libbpf-sys/android/build.rs
+index 7e4c2ee5b..94fd6eab0 100644
+--- a/crates/libbpf-sys/android/build.rs
++++ b/crates/libbpf-sys/android/build.rs
+@@ -1,58 +1,41 @@
+-//! libbpf bindgen configuration
+-// Modified from the upstream libbpf-sys build.rs file in the libbpf-sys root dir.
+-use std::collections::HashSet;
+-fn main() {
+-    #[derive(Debug)]
+-    struct IgnoreMacros(HashSet<&'static str>);
+-    impl bindgen::callbacks::ParseCallbacks for IgnoreMacros {
+-        fn will_parse_macro(&self, name: &str) -> bindgen::callbacks::MacroParsingBehavior {
+-            if self.0.contains(name) {
+-                bindgen::callbacks::MacroParsingBehavior::Ignore
+-            } else {
+-                bindgen::callbacks::MacroParsingBehavior::Default
+-            }
+-        }
+-    }
+-    let ignored_macros = IgnoreMacros(
+-        vec![
+-            "BTF_KIND_FUNC",
+-            "BTF_KIND_FUNC_PROTO",
+-            "BTF_KIND_VAR",
+-            "BTF_KIND_DATASEC",
+-            "BTF_KIND_FLOAT",
+-            "BTF_KIND_DECL_TAG",
+-            "BTF_KIND_TYPE_TAG",
+-            "BTF_KIND_ENUM64",
+-        ]
+-        .into_iter()
+-        .collect(),
+-    );
+-    bindgen_cmd::build(|mut builder| {
+-        builder = builder
+-            .derive_default(true)
+-            .explicit_padding(true)
+-            .default_enum_style(bindgen::EnumVariation::Consts)
+-            .size_t_is_usize(false)
+-            .prepend_enum_name(false)
+-            .layout_tests(false)
+-            .generate_comments(false)
+-            .emit_builtins()
+-            .allowlist_function("bpf_.+")
+-            .allowlist_function("btf_.+")
+-            .allowlist_function("libbpf_.+")
+-            .allowlist_function("perf_.+")
+-            .allowlist_function("ring_buffer_.+")
+-            .allowlist_function("user_ring_buffer_.+")
+-            .allowlist_function("vdprintf")
+-            .allowlist_type("bpf_.+")
+-            .allowlist_type("btf_.+")
+-            .allowlist_type("xdp_.+")
+-            .allowlist_type("perf_.+")
+-            .allowlist_var("BPF_.+")
+-            .allowlist_var("BTF_.+")
+-            .allowlist_var("XDP_.+")
+-            .allowlist_var("PERF_.+")
+-            .parse_callbacks(Box::new(ignored_macros));
+-        builder
+-    })
+-}
++#!/usr/bin/env bash
++# Native ARM64 host adapter for libbpf-sys's Android custom bindgen.
++set -euo pipefail
++
++: "${ANDROID_HOST_BINDGEN:?source setup-arm64-host-tools.sh before building}"
++
++# This reproduces the Android-only build.rs configuration. The generic Soong
++# rule supplies its wrapper header, output path, Rust target, and C flags.
++exec "$ANDROID_HOST_BINDGEN" \
++    --with-derive-default \
++    --explicit-padding \
++    --default-enum-style consts \
++    --no-size_t-is-usize \
++    --no-prepend-enum-name \
++    --no-layout-tests \
++    --no-doc-comments \
++    --builtins \
++    --allowlist-function 'bpf_.+' \
++    --allowlist-function 'btf_.+' \
++    --allowlist-function 'libbpf_.+' \
++    --allowlist-function 'perf_.+' \
++    --allowlist-function 'ring_buffer_.+' \
++    --allowlist-function 'user_ring_buffer_.+' \
++    --allowlist-function vdprintf \
++    --allowlist-type 'bpf_.+' \
++    --allowlist-type 'btf_.+' \
++    --allowlist-type 'xdp_.+' \
++    --allowlist-type 'perf_.+' \
++    --allowlist-var 'BPF_.+' \
++    --allowlist-var 'BTF_.+' \
++    --allowlist-var 'XDP_.+' \
++    --allowlist-var 'PERF_.+' \
++    --blocklist-item BTF_KIND_FUNC \
++    --blocklist-item BTF_KIND_FUNC_PROTO \
++    --blocklist-item BTF_KIND_VAR \
++    --blocklist-item BTF_KIND_DATASEC \
++    --blocklist-item BTF_KIND_FLOAT \
++    --blocklist-item BTF_KIND_DECL_TAG \
++    --blocklist-item BTF_KIND_TYPE_TAG \
++    --blocklist-item BTF_KIND_ENUM64 \
++    "$@"
+diff --git a/crates/libsqlite3-sys/android/Android.bp b/crates/libsqlite3-sys/android/Android.bp
+index 2398e4774..2e5532120 100644
+--- a/crates/libsqlite3-sys/android/Android.bp
++++ b/crates/libsqlite3-sys/android/Android.bp
+@@ -9,14 +9,7 @@ package {
+     ],
+ }
+ 
+-rust_binary_host {
++sh_binary_host {
+     name: "sqlite3_bindgen_build",
+-    host_cross_supported: false,
+-    srcs: ["build.rs"],
+-    rustlibs: [
+-        "libbindgen",
+-        "libbindgen_cmd",
+-    ],
+-    lints: "android",
+-    clippy_lints: "android",
++    src: "build.rs",
+ }
+diff --git a/crates/libsqlite3-sys/android/build.rs b/crates/libsqlite3-sys/android/build.rs
+index 473897fb8..738eb9bcc 100644
+--- a/crates/libsqlite3-sys/android/build.rs
++++ b/crates/libsqlite3-sys/android/build.rs
+@@ -1,44 +1,20 @@
+-//! SQLite bindgen configuration
++#!/usr/bin/env bash
++# Native ARM64 host adapter for libsqlite3-sys's Android custom bindgen.
++set -euo pipefail
+ 
+-use bindgen::callbacks::{IntKind, ParseCallbacks};
++: "${ANDROID_HOST_BINDGEN:?source setup-arm64-host-tools.sh before building}"
+ 
+-#[derive(Debug)]
+-struct SqliteTypeChooser;
+-
+-impl ParseCallbacks for SqliteTypeChooser {
+-    fn int_macro(&self, _name: &str, value: i64) -> Option<IntKind> {
+-        if value >= i32::MIN as i64 && value <= i32::MAX as i64 {
+-            Some(IntKind::I32)
+-        } else {
+-            None
+-        }
+-    }
+-}
+-
+-fn main() {
+-    bindgen_cmd::build(|mut builder| {
+-        builder = builder
+-            .parse_callbacks(Box::new(SqliteTypeChooser))
+-            .rustfmt_bindings(true)
+-            .blocklist_function("sqlite3_vmprintf")
+-            .blocklist_function("sqlite3_vsnprintf")
+-            .blocklist_function("sqlite3_str_vappendf")
+-            .blocklist_type("va_list")
+-            .blocklist_type("__builtin_va_list")
+-            .blocklist_type("__gnuc_va_list")
+-            .blocklist_type("__va_list_tag")
+-            .blocklist_item("__GNUC_VA_LIST");
+- 
+-        if cfg!(feature = "unlock_notify") {
+-            builder = builder.clang_arg("-DSQLITE_ENABLE_UNLOCK_NOTIFY");
+-        }
+-        if cfg!(feature = "preupdate_hook") {
+-            builder = builder.clang_arg("-DSQLITE_ENABLE_PREUPDATE_HOOK");
+-        }
+-        if cfg!(feature = "session") {
+-            builder = builder.clang_arg("-DSQLITE_ENABLE_SESSION");
+-        }
+-
+-        builder
+-    })
+-}
++# This reproduces the Android-only build.rs configuration. The generic Soong
++# rule supplies its wrapper header, output path, Rust target, and C flags.
++exec "$ANDROID_HOST_BINDGEN" \
++    --default-macro-constant-type signed \
++    --formatter rustfmt \
++    --blocklist-function sqlite3_vmprintf \
++    --blocklist-function sqlite3_vsnprintf \
++    --blocklist-function sqlite3_str_vappendf \
++    --blocklist-type va_list \
++    --blocklist-type __builtin_va_list \
++    --blocklist-type __gnuc_va_list \
++    --blocklist-type __va_list_tag \
++    --blocklist-item __GNUC_VA_LIST \
++    "$@"
+-- 
+2.47.3

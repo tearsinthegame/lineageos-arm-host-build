@@ -1,0 +1,49 @@
+From 2192ccf621e881fd65999e08d6dd3b8b144208b7 Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] jdk21: select native javap host adapter
+
+Change-Id: I5f98e2273238141bab7099fef0c5293e22033936
+
+diff --git a/Android.bp b/Android.bp
+index a1e9799..e782b78 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -19,9 +19,12 @@ prebuilt_build_tool {
+         x86_64: {
+             enabled: true,
+         },
++        arm64: {
++            enabled: true,
++        },
+     },
+     target: {
+-        linux: {
++        linux_x86_64: {
+             src: "linux-x86/bin/javap",
+             deps: [
+                 "linux-x86/lib/libjli.so",
+@@ -45,6 +48,9 @@ prebuilt_build_tool {
+                 "linux-x86/conf/security/java.security",
+             ],
+         },
++        linux_arm64: {
++            src: "javap-host-tool.sh",
++        },
+         darwin: {
+             src: "darwin-x86/bin/javap",
+             deps: [
+diff --git a/javap-host-tool.sh b/javap-host-tool.sh
+new file mode 100755
+index 0000000..d772bb7
+--- /dev/null
++++ b/javap-host-tool.sh
+@@ -0,0 +1,6 @@
++#!/bin/sh
++
++set -eu
++
++: "${JAVA_HOME:?JAVA_HOME is not configured}"
++exec "$JAVA_HOME/bin/javap" "$@"
+-- 
+2.47.3

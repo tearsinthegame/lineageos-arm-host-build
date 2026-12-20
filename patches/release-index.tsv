@@ -1,0 +1,21 @@
+# project path	pinned upstream base SHA	patch directory relative to manifest root
+build/make	10a1fcb5ef113daeeeb36efecec789e473663843	patches/build/make
+build/soong	4035bec90f84b583a1502b9a546c6117a28fdbe2	patches/build/soong
+device/virt/virt-common	778a68f9268858e419e69cc88ac07b5553977fe9	patches/device/virt/virt-common
+external/cronet	b95a7a2609ef29d08bd4a8a7c65a8269bc9510f5	patches/external/cronet
+external/deqp	db1d2c2f79d32fc0983bc63b9c4d509af8c0f8d7	patches/external/deqp
+external/iproute2	3f5e51eb71562a5a0c0e6fdc0f387e34f8694e28	patches/external/iproute2
+external/libpcap	45943d43b7f9b46c674a70c7202cbfdbdb73082a	patches/external/libpcap
+external/mesa	592114e9e6ba5520db69232a8f7e685ab6b70fd8	patches/external/mesa
+external/one-true-awk	523eeb8d7fb9cf3c14dbdd8ea8b9d885f240eaee	patches/external/one-true-awk
+external/python/cpython3	d21fbafbf128b5518b988cd5ff63c23bdb41cab6	patches/external/python/cpython3
+external/rust/android-crates-io	0bb9c7a4cb26e195379037742a853fa381ecc102	patches/external/rust/android-crates-io
+external/rust/crates/v4l2r	eefaeda6d7e22671ee4f65da93611ddd94502c98	patches/external/rust/crates/v4l2r
+frameworks/libs/binary_translation	e5ab6a1be847f9490db91789f4a5af9d0dffa58d	patches/frameworks/libs/binary_translation
+prebuilts/build-tools	412724a805835d89234d67c363f7ada7f5f8a67f	patches/prebuilts/build-tools
+prebuilts/clang/host/linux-x86	9916fb51ccb914d62d35ad9a7b9b21d2ef046928	patches/prebuilts/clang/host/linux-x86
+prebuilts/jdk/jdk21	ef5bcc92586b839ae3dbacc154127092fa4002ec	patches/prebuilts/jdk/jdk21
+prebuilts/rust	06a4f29f8512c6b77bdce81dd036a3e39954803b	patches/prebuilts/rust
+prebuilts/tools-lineage	7cf9452c82a0265d00e8c444f25639b7aa66969d	patches/prebuilts/tools-lineage
+system/sepolicy	885cc500f6078a766d1f6def5ce4c06c55841773	patches/system/sepolicy
+vendor/lineage	e024cea5081666b22da966d51ae966a288a6a27b	patches/vendor/lineage

@@ -1,0 +1,31 @@
+From 446be124492fa16167150df1806071441d814fa3 Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] libpcap: use staged bison package data
+
+Change-Id: Ia5f306a4634231d9182ddf8fc29f1046ee601e30
+
+diff --git a/Android.bp b/Android.bp
+index bf511871..e4a82b3c 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -46,7 +46,7 @@ genrule {
+ 
+ genrule {
+     name: "grammar.c",
+-    cmd: "M4=$(location m4) $(location bison) -p pcap_ --no-lines --output=$(genDir)/grammar.c $(in)",
++    cmd: "BISON_PKGDATADIR=$$(dirname $(location bison))/../../common/bison M4=$(location m4) $(location bison) -p pcap_ --no-lines --output=$(genDir)/grammar.c $(in)",
+     out: ["grammar.c"],
+     srcs: [":grammar.y"],
+     tools: [
+@@ -59,7 +59,7 @@ genrule {
+     name: "grammar.h",
+     // bison --defines outputs an extra file in addition to outputting the parser,
+     // so we still use --output to ensure the unused file is still in genDir.
+-    cmd: "M4=$(location m4) $(location bison) -p pcap_ --no-lines --defines=$(genDir)/grammar.h --output=$(genDir)/unused $(in)",
++    cmd: "BISON_PKGDATADIR=$$(dirname $(location bison))/../../common/bison M4=$(location m4) $(location bison) -p pcap_ --no-lines --defines=$(genDir)/grammar.h --output=$(genDir)/unused $(in)",
+     out: ["grammar.h"],
+     srcs: [":grammar.y"],
+     tools: [
+-- 
+2.47.3

@@ -1,0 +1,35 @@
+From 7a310c6a6215b9e41c34a5f64e012f785c07fd8a Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] deqp: make Linux musl host setup ARM64-safe
+
+Change-Id: Ic3df3e4d6d058f3ed00be0f720da42c50e8722e0
+
+diff --git a/android/cts/Android.bp b/android/cts/Android.bp
+index 650bc7757..bb74ac995 100644
+--- a/android/cts/Android.bp
++++ b/android/cts/Android.bp
+@@ -41,16 +41,17 @@ filegroup {
+ 
+ genrule {
+     name: "llvm-strip-tools",
+-    srcs: [
+-        ":llvm-tools",
++    tools: [
++        "llvm-objcopy",
++        "llvm-strip",
+     ],
+     out: [
+         "llvm_strip_bin/llvm-objcopy",
+         "llvm_strip_bin/llvm-strip",
+     ],
+     cmd: "mkdir -p $(genDir)/llvm_strip_bin && " +
+-        "cp -f prebuilts/clang/host/linux-x86/*/bin/llvm-objcopy $(genDir)/llvm_strip_bin && " +
+-        "cp -f prebuilts/clang/host/linux-x86/*/bin/llvm-strip $(genDir)/llvm_strip_bin",
++        "cp -f $(location llvm-objcopy) $(genDir)/llvm_strip_bin && " +
++        "cp -f $(location llvm-strip) $(genDir)/llvm_strip_bin",
+     visibility: [":__subpackages__"],
+ }
+ 
+-- 
+2.47.3

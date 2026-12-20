@@ -1,0 +1,53 @@
+From 4e9bf05410cc545f0b020b285caa11d51c860c31 Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] clang: provide a Linux ARM64 host tool adapter
+
+Change-Id: I072fc594835f7c6a0318ffc3be4c20e1367d26be
+
+diff --git a/Android.bp b/Android.bp
+index 7e69ed1a..fc1cdd9c 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -537,6 +537,10 @@ llvm_prebuilt_build_tool {
+     name: "llvm-objcopy",
+ }
+ 
++llvm_prebuilt_build_tool {
++    name: "llvm-strip",
++}
++
+ llvm_prebuilt_build_tool {
+     name: "llvm-objdump",
+ }
+diff --git a/soong/clangprebuilts.go b/soong/clangprebuilts.go
+index 761873a8..075ace2d 100644
+--- a/soong/clangprebuilts.go
++++ b/soong/clangprebuilts.go
+@@ -378,6 +378,12 @@ func llvmPrebuiltBuildTool(ctx android.LoadHookContext) {
+ 		path.Join(clangDir, "lib", "libc++.so"),
+ 		path.Join(clangDir, "lib", "x86_64-unknown-linux-gnu", "libc++.so"),
+ 	}
++	if ctx.Config().PrebuiltOS() == "linux-arm64" {
++		// Keep the module interface while dispatching the executable to the
++		// configured native LLVM installation.  The checked-in tools are x86.
++		src = "soong/llvm-host-tool.sh"
++		deps = nil
++	}
+ 
+ 	type props struct {
+ 		Enabled *bool
+diff --git a/soong/llvm-host-tool.sh b/soong/llvm-host-tool.sh
+new file mode 100755
+index 00000000..a72b648b
+--- /dev/null
++++ b/soong/llvm-host-tool.sh
+@@ -0,0 +1,6 @@
++#!/bin/sh
++
++set -eu
++
++: "${ANDROID_HOST_LLVM_PATH:?ANDROID_HOST_LLVM_PATH is not configured}"
++exec "$ANDROID_HOST_LLVM_PATH/bin/$(basename "$0")" "$@"
+-- 
+2.47.3

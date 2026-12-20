@@ -1,0 +1,53 @@
+From 5954476081291a9379965671b7178173c78f23cc Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] rust: provide Linux ARM64 Rust host adapter
+
+Change-Id: I3b90826d30a30b261832c4373cff7f1b8aea89fc
+
+diff --git a/soong/rust-host-tool.sh b/soong/rust-host-tool.sh
+new file mode 100755
+index 0000000..38d6bd6
+--- /dev/null
++++ b/soong/rust-host-tool.sh
+@@ -0,0 +1,7 @@
++#!/bin/sh
++
++set -eu
++
++: "${RUST_PREBUILTS_BASE:?RUST_PREBUILTS_BASE is not configured}"
++: "${RUST_PREBUILTS_VERSION:?RUST_PREBUILTS_VERSION is not configured}"
++exec "$RUST_PREBUILTS_BASE/linux-arm64/$RUST_PREBUILTS_VERSION/bin/$(basename "$0")" "$@"
+diff --git a/soong/rustprebuilts.go b/soong/rustprebuilts.go
+index 1a0df62..a3395e8 100644
+--- a/soong/rustprebuilts.go
++++ b/soong/rustprebuilts.go
+@@ -86,6 +86,7 @@ type props struct {
+ 		Linux_glibc_x86    targetProps
+ 		Linux_musl_x86_64  targetProps
+ 		Linux_musl_x86     targetProps
++		Linux_musl_arm64   targetProps
+ 		Darwin_x86_64      targetProps
+ 	}
+ }
+@@ -130,6 +131,9 @@ func constructLibProps(rlib, solib bool) func(ctx android.LoadHookContext) {
+ 		} else if ctx.Config().BuildOS == android.LinuxMusl {
+ 			p.Target.Linux_musl_x86_64.addPrebuiltToTarget(ctx, name, rustDir, "linux-musl-x86", "x86_64-unknown-linux-musl", rlib, solib)
+ 			p.Target.Linux_musl_x86.addPrebuiltToTarget(ctx, name, rustDir, "linux-musl-x86", "i686-unknown-linux-musl", rlib, solib)
++			if ctx.Config().BuildArch == android.Arm64 {
++				p.Target.Linux_musl_arm64.addPrebuiltToTarget(ctx, name, rustDir, "linux-musl-arm64", "aarch64-unknown-linux-musl", rlib, solib)
++			}
+ 		} else if ctx.Config().BuildOS == android.Darwin {
+ 			p.Target.Darwin_x86_64.addPrebuiltToTarget(ctx, name, rustDir, "darwin-x86", "x86_64-apple-darwin", rlib, solib)
+ 		}
+@@ -171,6 +175,8 @@ func rustToolchainFilegroupFactory() android.Module {
+ 		} else if ctx.Config().BuildOS == android.LinuxMusl {
+ 			if ctx.Config().BuildArch == android.X86_64 {
+ 				archTriple = "x86_64-unknown-linux-musl"
++			} else if ctx.Config().BuildArch == android.Arm64 {
++				archTriple = "aarch64-unknown-linux-musl"
+ 			} else {
+ 				archTriple = "i686-unknown-linux-musl"
+ 			}
+-- 
+2.47.3

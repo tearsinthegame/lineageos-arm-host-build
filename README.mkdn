@@ -1,36 +1,96 @@
-LineageOS
-===========
+# LineageOS ARM Host Build
 
-Getting started
----------------
+This project is an experimental, source-only adaptation for building LineageOS on Linux ARM hosts without running or emulating x86 host tools.
 
-To get started with Android/LineageOS, you'll need to get familiar with [Source Control Tools](https://source.android.com/setup/develop).
+<p align="center">
+  <img src="/assets/DebianARMBuildSuccess.png" width="512" alt="Image of successful LineageOS build with the Debian 13 ARM64">
+</p>
 
-To initialize your local repository using the LineageOS trees, use a command like this:
+It began as a personal project driven by both necessity and curiosity to build an ARM64 UTM LineageOS image on Apple Silicon. When this project was started, building AOSP-based projects such as LineageOS natively on ARM hosts was **effectively impossible** based on official documents because the required host tools and patches for ARM hosts were not available at that time, at least not publicly.
+
+I created this repository to **make native ARM builds possible** and to provide a foundation for others who want to build LineageOS on ARM systems. AI was used during the development of this project.
+
+This is **not** an official LineageOS release. This project is independently maintained and is not affiliated with or endorsed by the LineageOS project. This repository does not contain any compiled Android images. It provides no guarantees that it will work with your specific device or build configuration.
+
+> [!CAUTION]
+> This project is highly experimental and may contain incomplete features, unexpected behavior, or defects. It is provided “as is,” without warranties of any kind. Use it at your own risk. The maintainer assumes no responsibility for issues arising from its use.
+
+> [!IMPORTANT]
+> Debian 13 on AArch64 with `virtio_arm64only` target, running under Apple Virtualization (Hypervisor) on Apple M1 is the validated reference flow. Other Linux ARM distributions and targets are best-effort.
+
+## Preparation
+
+Install the required packages before the first build:
+
+```bash
+sudo apt install golang-go openjdk-21-jdk-headless clang lld llvm libclang-dev git git-lfs \
+  pahole device-tree-compiler lz4 imagemagick libelf-dev libssl-dev ccache dpkg-dev rsync zip \
+  glslang-tools make mtools rustup python3-packaging python3-mako bison flex ninja-build libdw-dev
 ```
-repo init -u https://github.com/LineageOS/android.git -b lineage-23.2 --git-lfs
+
+Create project folder, then sync it yourself before applying any patches:
+
+```bash
+mkdir -p ~/android/lineage
+cd ~/android/lineage
+git lfs install
+repo init -u https://github.com/tearsinthegame/lineageos-arm-host-build.git -b refs/tags/lineage-arm-23.2-r1 --git-lfs
+repo sync -c
+.repo/manifests/tools/apply-arm64-host-patches.sh
 ```
-Then to sync up:
+
+> [!NOTE]
+> The instructions in the official LineageOS build guide regarding required disk space, RAM, the PATH environment variable (such as adding ~/bin to your PATH), and Git configuration also apply to this project. You may also enable ccache and ZRAM to improve build performance. If you do not have the repo tool installed, follow the instructions in the official LineageOS guide to install it.
+
+Use `rustup` package to install the required Rust toolchain and components:
+
+```bash
+rustup toolchain install 1.88.0-aarch64-unknown-linux-musl --force-non-host
+rustup target add aarch64-unknown-linux-musl --toolchain 1.88.0-aarch64-unknown-linux-musl
+rustup component add rust-src --toolchain 1.88.0-aarch64-unknown-linux-musl
+cd /tmp && apt download bindgen
+mkdir -p ~/android/lineage/out/arm64-host-tools/debian-bindgen
+dpkg-deb -x bindgen_*_arm64.deb ~/android/lineage/out/arm64-host-tools/debian-bindgen
 ```
-repo sync
+
+### Rust bootstrap
+
+The required Rust toolchain is `aarch64-unknown-linux-musl`. Confirm that rustup installed it with:
+
+```bash
+rustup which rustc --toolchain 1.88.0-aarch64-unknown-linux-musl
 ```
-Please see the [LineageOS Wiki](https://wiki.lineageos.org/) for building instructions, by device.
+
+Before the first use of the host helper, create its ignored initial musl-loader link from the pinned ARM64 sysroot. The normal build will later populate `out/`:
+
+```bash
+cd ~/android/lineage
+mkdir -p out/host/linux-arm64/lib64
+ln -sfn "$PWD/prebuilts/build-tools/sysroots/aarch64-unknown-linux-musl/lib/libc_musl.so" \
+  out/host/linux-arm64/lib64/libc_musl.so
+```
+
+## Build the target
+
+Finally, start the build. The `breakfast <target>` command prepares the build environment for the specified target.
+
+```bash
+cd ~/android/lineage
+export USE_CCACHE=1
+source build/soong/scripts/setup-arm64-host-tools.sh
+source build/envsetup.sh
+breakfast virtio_arm64only
+mka bacon
+```
+
+Use `m vm-utm-zip` to create the UTM archive.
+
+> [!TIP]
+> If you have limited RAM or experience performance or stability issues during the build, reduce the number of parallel jobs. For example: `mka -j2 bacon`
 
 
-Submitting patches
-------------------
-Patches are always welcome! Please submit your patches via LineageOS Gerrit!
+## Licensing
 
-Simply follow our guide on [how to submit patches](https://wiki.lineageos.org/submitting-patch-howto.html).
+The LineageOS and Android source trees consist of multiple projects that may be distributed under different open-source licenses. Each referenced project and source file remains subject to its applicable license, copyright notice, and attribution requirements.
 
-To view the status of your and others' patches, visit [LineageOS Gerrit Code Review](https://review.lineageos.org/).
-
-
-Buildbot
---------
-
-All supported devices are built weekly and periodically as changes are committed to ensure the source trees remain buildable.
-
-You can view the current build statuses at [LineageOS Buildkite](https://buildkite.com/lineageos).
-
-Builds produced weekly by the buildbot can be downloaded from [LineageOS downloads](https://download.lineageos.org/).
+This repository does not replace or modify the licensing terms of any upstream project. Refer to the LICENSE, NOTICE, COPYING, and source-header notices within each respective component for details.

@@ -1,0 +1,31 @@
+From 04f2e0724abff2c60d937d83eb4e5ff5048758a0 Mon Sep 17 00:00:00 2001
+From: debian <debian@debian.debian>
+Date: Thu, 23 Jul 2026 00:00:00 +0300
+Subject: [PATCH] iproute2: use staged bison package data
+
+Change-Id: If3999e016ae58039054cc67ee4371e4a65f83cd5
+
+diff --git a/tc/Android.bp b/tc/Android.bp
+index bf8b027b..25ef3ff0 100644
+--- a/tc/Android.bp
++++ b/tc/Android.bp
+@@ -41,7 +41,7 @@ genrule {
+ 
+ genrule {
+     name: "emp_ematch.yacc.c",
+-    cmd: "M4=$(location m4) $(location bison) -y --output=$(genDir)/emp_ematch.yacc.c $(in)",
++    cmd: "BISON_PKGDATADIR=$$(dirname $(location bison))/../../common/bison M4=$(location m4) $(location bison) -y --output=$(genDir)/emp_ematch.yacc.c $(in)",
+     out: ["emp_ematch.yacc.c"],
+     srcs: ["emp_ematch.y"],
+     tools: [
+@@ -54,7 +54,7 @@ genrule {
+     name: "emp_ematch.yacc.h",
+     // bison --defines outputs an extra file in addition to outputting the parser,
+     // so we still use --output to ensure the unused file is still in genDir.
+-    cmd: "M4=$(location m4) $(location bison) -y --defines=$(genDir)/emp_ematch.yacc.h --output=$(genDir)/unused $(in)",
++    cmd: "BISON_PKGDATADIR=$$(dirname $(location bison))/../../common/bison M4=$(location m4) $(location bison) -y --defines=$(genDir)/emp_ematch.yacc.h --output=$(genDir)/unused $(in)",
+     out: ["emp_ematch.yacc.h"],
+     srcs: ["emp_ematch.y"],
+     tools: [
+-- 
+2.47.3
